@@ -2,7 +2,7 @@ Name:           siraj-release
 Version:        1.0
 Release:        1%{?dist}
 Summary:        Siraj Linux release and identity files
-License:        MIT
+License:        GPL-3.0-or-later
 BuildArch:      noarch
 
 %description
