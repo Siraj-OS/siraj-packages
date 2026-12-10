@@ -1,0 +1,12 @@
+[Common]
+CornerRadius=16
+FloatingTitlebar=true
+
+[Style]
+TabBarDrawCenteredTabs=true
+
+[Windeco]
+DrawTitleBarSeparator=false
+OtherCornerRadius=16
+RoundedCorners=true
+TrafficLights=true
