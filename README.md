@@ -19,15 +19,6 @@
 - `siraj-webapps/` ([`siraj-webapps.spec`](siraj-webapps/siraj-webapps.spec)):
   - مشغّل تطبيقات الويب الخفيف عبر Waterfox (`siraj-webapp-common`) وتطبيقات: قاف AI (`siraj-webapp-qaf`)، القرآن الكريم (`siraj-webapp-quran`)، و Free Quran Education (`siraj-webapp-freequraneducation`).
 
-## إعداد الحزم في COPR (`doctorit9/siraj-os`)
-
-لكل حزمة جديدة (غير `siraj-release` المضافة مسبقاً)، أنشئ Package في COPR بنفس الإعدادات:
-- **Clone URL:** `https://github.com/Siraj-OS/siraj-packages.git`
-- **Subdirectory:** اسم مجلد الحزمة (مثلاً `siraj-branding`)
-- **Spec File:** `<package-name>.spec` (مثلاً `siraj-branding.spec`)
-- **Build method:** `rpkg`
-- **Auto-rebuild:** مفعّل عبر GitHub Webhook
-
 ## الرخصة
 
 مرخّص تحت رخصة [GPL-3.0-or-later](LICENSE).
