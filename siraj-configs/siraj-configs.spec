@@ -2,7 +2,7 @@
 
 Name:           siraj-configs
 Version:        1.0
-Release:        2%{?dist}
+Release:        3%{?dist}
 Summary:        Siraj Linux system-wide KDE, typography, Waterfox, and shell defaults
 License:        GPL-3.0-or-later
 URL:            https://github.com/Siraj-OS/siraj-packages
@@ -135,6 +135,9 @@ fi
 %{_libexecdir}/siraj-sync-waterfox-policies
 
 %changelog
+* Fri Dec 11 2026 Ayman <doctorit9> - 1.0-3
+- Add The Wall Boycott Assistant extension to Waterfox policies
+
 * Fri Dec 11 2026 Ayman <doctorit9> - 1.0-2
 - Add KWin 6 Picture-in-Picture window rules and responsive bottom-right placement script
 
