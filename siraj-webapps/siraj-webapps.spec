@@ -2,7 +2,7 @@
 
 Name:           siraj-webapps
 Version:        1.0
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        Siraj Linux default web applications bundle
 License:        GPL-3.0-or-later
 URL:            https://github.com/Siraj-OS/siraj-packages
@@ -18,11 +18,11 @@ Requires:       siraj-webapp-freequraneducation = %{version}-%{release}
 Meta-package pulling in Siraj Linux's curated desktop web applications
 running in lightweight isolated Waterfox app-mode profiles.
 
-%package common
+%package -n siraj-webapp-common
 Summary:        Shared Waterfox app-mode launcher for Siraj WebApps
 Requires:       waterfox
 
-%description common
+%description -n siraj-webapp-common
 Provides /usr/bin/siraj-webapp and isolated app-mode profile templates
 for turning web applications into standalone KDE Plasma desktop apps.
 
@@ -70,7 +70,7 @@ done
 %files
 %license LICENSE
 
-%files common
+%files -n siraj-webapp-common
 %license LICENSE
 %{_bindir}/siraj-webapp
 %dir %{_datadir}/siraj-webapp
@@ -90,5 +90,8 @@ done
 %{_datadir}/icons/hicolor/256x256/apps/siraj-webapp-freequraneducation.png
 
 %changelog
+* Fri Dec 11 2026 Ayman <doctorit9> - 1.0-2
+- Fix common subpackage name to siraj-webapp-common
+
 * Fri Dec 11 2026 Ayman <doctorit9> - 1.0-1
 - Add siraj-webapp-common and desktop web apps for Qaf AI, Quran.com, and Free Quran Education

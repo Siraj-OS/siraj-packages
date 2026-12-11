@@ -1,6 +1,9 @@
 [DesktopSwitcher]
 LayoutName=org.kde.breeze.desktop
 
+[Plugins]
+siraj-pipEnabled=true
+
 [WindowSwitcher]
 LayoutName=org.kde.breeze.desktop
 

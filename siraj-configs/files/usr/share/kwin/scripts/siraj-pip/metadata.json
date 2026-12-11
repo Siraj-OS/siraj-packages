@@ -1,0 +1,19 @@
+{
+    "KPackageStructure": "KWin/Script",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Email": "https://github.com/Siraj-OS",
+                "Name": "Siraj OS Project"
+            }
+        ],
+        "Description": "Keep Picture-in-Picture windows above others on all desktops, scaled and positioned at the bottom-right corner of any screen",
+        "Description[ar]": "تثبيت نوافذ صورة داخل صورة فوق الجميع وعلى كل أسطح المكتب مع وضعها أسفل يمين الشاشة بحجم متناسق",
+        "Icon": "preferences-system-windows-script-synchronizeskipswitcher",
+        "Id": "siraj-pip",
+        "License": "GPL-3.0-or-later",
+        "Name": "Siraj Picture-in-Picture Placement",
+        "Name[ar]": "وضع نافذة صورة داخل صورة (سراج)"
+    },
+    "X-Plasma-API": "javascript"
+}

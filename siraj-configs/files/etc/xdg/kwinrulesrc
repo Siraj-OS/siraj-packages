@@ -1,0 +1,12 @@
+[General]
+count=1
+rules=siraj-pip-rule
+
+[siraj-pip-rule]
+Description=Siraj Picture-in-Picture (Keep Above & All Desktops)
+above=true
+aboverule=2
+desktops=
+desktopsrule=2
+title=Picture-in-Picture|Picture in picture|صورة داخل صورة
+titlematch=3
