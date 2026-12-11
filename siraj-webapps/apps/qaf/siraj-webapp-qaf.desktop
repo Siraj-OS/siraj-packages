@@ -1,0 +1,15 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Qaf AI
+Name[ar]=قاف AI
+GenericName=Islamic AI Assistant
+GenericName[ar]=المساعد الإسلامي الذكي
+Comment=Islamic AI assistant powered by authentic Islamic books
+Comment[ar]=مساعد إسلامي ذكي مدعوم بآلاف الكتب الإسلامية الموثوقة
+Exec=siraj-webapp --id qaf --url https://qaf.ai/ --class siraj-webapp-qaf
+Icon=siraj-webapp-qaf
+Terminal=false
+Categories=Network;Education;
+StartupNotify=true
+StartupWMClass=siraj-webapp-qaf

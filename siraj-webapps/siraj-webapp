@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+APP_ID=""
+APP_URL=""
+APP_CLASS=""
+
+usage() {
+    echo "Usage: siraj-webapp --id <app-id> --url <https://...> [--class <WMClass>]" >&2
+    exit 1
+}
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --id)    APP_ID="${2:-}"; shift 2 ;;
+        --url)   APP_URL="${2:-}"; shift 2 ;;
+        --class) APP_CLASS="${2:-}"; shift 2 ;;
+        -h|--help) usage ;;
+        *) shift ;;
+    esac
+done
+
+if [[ -z "$APP_ID" || -z "$APP_URL" ]]; then
+    usage
+fi
+
+if [[ -z "$APP_CLASS" ]]; then
+    APP_CLASS="siraj-webapp-${APP_ID}"
+fi
+
+DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/siraj-webapps/${APP_ID}"
+CHROME_DIR="${DATA_DIR}/chrome"
+TEMPLATE_DIR="/usr/share/siraj-webapp"
+
+mkdir -p "${CHROME_DIR}"
+
+# Keep app-mode styling and preferences synced with RPM updates
+if [[ -f "${TEMPLATE_DIR}/userChrome.css" ]]; then
+    cp -f "${TEMPLATE_DIR}/userChrome.css" "${CHROME_DIR}/userChrome.css"
+fi
+if [[ -f "${TEMPLATE_DIR}/user.js" ]]; then
+    cp -f "${TEMPLATE_DIR}/user.js" "${DATA_DIR}/user.js"
+fi
+
+# Prevent Waterfox from treating this profile as an unconfigured first-run browser
+if [[ ! -f "${DATA_DIR}/.initialized" ]]; then
+    touch "${DATA_DIR}/.initialized"
+fi
+
+export MOZ_ENABLE_WAYLAND="${MOZ_ENABLE_WAYLAND:-1}"
+exec waterfox \
+    --no-remote \
+    --new-instance \
+    --profile "${DATA_DIR}" \
+    --class "${APP_CLASS}" \
+    --name "${APP_CLASS}" \
+    "${APP_URL}"

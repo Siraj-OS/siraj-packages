@@ -1,0 +1,15 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Quran.com
+Name[ar]=القرآن الكريم
+GenericName=The Noble Quran
+GenericName[ar]=المصحف الشريف
+Comment=Read, listen, and study the Noble Quran
+Comment[ar]=قراءة وتلاوة وتدبر القرآن الكريم
+Exec=siraj-webapp --id quran --url https://quran.com/ar --class siraj-webapp-quran
+Icon=siraj-webapp-quran
+Terminal=false
+Categories=Network;Education;
+StartupNotify=true
+StartupWMClass=siraj-webapp-quran

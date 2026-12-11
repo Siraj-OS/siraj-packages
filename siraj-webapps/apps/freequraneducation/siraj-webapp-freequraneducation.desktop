@@ -1,0 +1,15 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Free Quran Education
+Name[ar]=تعليم القرآن الحر
+GenericName=Islamic Educational Videos
+GenericName[ar]=دروس وتفسير القرآن
+Comment=Watch Islamic and Quran educational videos
+Comment[ar]=فيديوهات تعليمية وتدبر للقرآن الكريم
+Exec=siraj-webapp --id freequraneducation --url https://www.youtube.com/@FreeQuranEducation/videos --class siraj-webapp-freequraneducation
+Icon=siraj-webapp-freequraneducation
+Terminal=false
+Categories=Network;AudioVideo;Education;
+StartupNotify=true
+StartupWMClass=siraj-webapp-freequraneducation

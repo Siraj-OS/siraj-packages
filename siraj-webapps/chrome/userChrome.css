@@ -1,0 +1,14 @@
+/* Siraj WebApp App-Mode Chrome: hide browser tabs, toolbar, and bookmarks */
+#TabsToolbar,
+#nav-bar,
+#PersonalToolbar,
+#titlebar > #toolbar-menubar {
+    visibility: collapse !important;
+    min-height: 0 !important;
+    max-height: 0 !important;
+    overflow: hidden !important;
+}
+
+#navigator-toolbox {
+    border-bottom: none !important;
+}

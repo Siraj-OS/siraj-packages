@@ -16,6 +16,8 @@
   - إعدادات النظام الافتراضية (`/etc/xdg`, الخطوط `75-siraj-fonts.conf`, سياسات Waterfox، أوامر `kwi` و`papirus-folders`, وإعدادات `/etc/skel`).
 - `siraj-prayertimeswidget/` ([`siraj-prayertimeswidget.spec`](siraj-prayertimeswidget/siraj-prayertimeswidget.spec)):
   - ودجت مواقيت الصلاة والقرآن الكريم لواجهة KDE Plasma 6.
+- `siraj-webapps/` ([`siraj-webapps.spec`](siraj-webapps/siraj-webapps.spec)):
+  - مشغّل تطبيقات الويب الخفيف عبر Waterfox (`siraj-webapp-common`) وتطبيقات: قاف AI (`siraj-webapp-qaf`)، القرآن الكريم (`siraj-webapp-quran`)، و Free Quran Education (`siraj-webapp-freequraneducation`).
 
 ## إعداد الحزم في COPR (`doctorit9/siraj-os`)
 
