@@ -24,6 +24,19 @@ if [[ -z "$APP_ID" || -z "$APP_URL" ]]; then
     usage
 fi
 
+if [[ ! "$APP_ID" =~ ^[a-zA-Z0-9._-]+$ ]]; then
+    echo "Error: --id must match [a-zA-Z0-9._-]+" >&2
+    exit 1
+fi
+
+case "$APP_URL" in
+    https://*|http://*) ;;
+    *)
+        echo "Error: --url must start with https:// or http://" >&2
+        exit 1
+        ;;
+esac
+
 if [[ -z "$APP_CLASS" ]]; then
     APP_CLASS="siraj-webapp-${APP_ID}"
 fi
@@ -54,4 +67,4 @@ exec waterfox \
     --profile "${DATA_DIR}" \
     --class "${APP_CLASS}" \
     --name "${APP_CLASS}" \
-    "${APP_URL}"
+    -- "${APP_URL}"
