@@ -2,7 +2,7 @@
 %global plasmoid_id com.github.mazen.salatprayertime
 
 Name:           siraj-prayertimeswidget
-Version:        1.0
+Version:        1.1
 Release:        1%{?dist}
 Summary:        Salaat Prayer Times and Quran player widget for KDE Plasma 6
 License:        GPL-3.0-or-later
@@ -32,5 +32,8 @@ cp -a contents %{buildroot}%{_datadir}/plasma/plasmoids/%{plasmoid_id}/
 %{_datadir}/plasma/plasmoids/%{plasmoid_id}/
 
 %changelog
+* Mon Dec 14 2026 Ayman <doctorit9> - 1.1-1
+- Update to 1.1: fix Plasma panel compact width, add sizing/scale/icon options, and polish popup UI/UX
+
 * Thu Dec 10 2026 Ayman <doctorit9> - 1.0-1
 - Initial RPM package for Salaat Prayer Times Plasma 6 widget
