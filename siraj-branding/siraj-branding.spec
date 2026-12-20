@@ -2,7 +2,7 @@
 
 Name:           siraj-branding
 Version:        1.0
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        Siraj Linux Plasma Look and Feel theme, color scheme, and wallpapers
 License:        GPL-3.0-or-later
 URL:            https://github.com/Siraj-OS/distro-branding
@@ -98,5 +98,8 @@ chmod 0755 %{buildroot}%{_libexecdir}/siraj-apply-icon-branding
 %{_libexecdir}/siraj-apply-icon-branding
 
 %changelog
+* Sun Dec 20 2026 Ayman <doctorit9> - 1.0-2
+- Set Konsole as the default terminal until Siraj Terminal is published in COPR.
+
 * Thu Dec 10 2026 Ayman <doctorit9> - 1.0-1
 - Initial Siraj OS branding package (Zumurrud Look and Feel, color scheme, wallpapers, Papirus branding)

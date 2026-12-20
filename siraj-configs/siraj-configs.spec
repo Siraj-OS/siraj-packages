@@ -2,7 +2,7 @@
 
 Name:           siraj-configs
 Version:        1.0
-Release:        4%{?dist}
+Release:        5%{?dist}
 Summary:        Siraj Linux system-wide KDE, typography, Waterfox, and shell defaults
 License:        GPL-3.0-or-later
 URL:            https://github.com/Siraj-OS/siraj-packages
@@ -149,6 +149,9 @@ fi
 %{_libexecdir}/siraj-sync-waterfox-policies
 
 %changelog
+* Sun Dec 20 2026 Ayman <doctorit9> - 1.0-5
+- Use Konsole as the default until the Siraj Terminal RPM is published in COPR.
+
 * Tue Dec 15 2026 Ayman <doctorit9> - 1.0-4
 - Set Fish as the default interactive shell, add system-wide Arabic command aliases, and add siraj-pkg (حزم) Arabic DNF5 frontend
 
