@@ -1,0 +1,805 @@
+#include "SystemConfigHelper.h"
+
+#include <KConfig>
+#include <KConfigGroup>
+#include <QColor>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRegularExpression>
+#include <QStandardPaths>
+#include <QTextStream>
+#include <algorithm>
+
+namespace SirajWelcome {
+
+namespace {
+
+bool syncKConfig(KConfig &cfg) {
+#if defined(SIRAJ_KF6CONFIG_MAJOR) && defined(SIRAJ_KF6CONFIG_MINOR) && \
+    (SIRAJ_KF6CONFIG_MAJOR > 6 || (SIRAJ_KF6CONFIG_MAJOR == 6 && SIRAJ_KF6CONFIG_MINOR >= 33))
+    return cfg.syncNow();
+#else
+    return cfg.sync();
+#endif
+}
+
+QString configDirPath() {
+    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+}
+
+QString rgbStringToHex(const QString &rgb, const QString &fallback) {
+    const QStringList parts = rgb.split(QLatin1Char(','));
+    if (parts.size() < 3) {
+        return fallback;
+    }
+    bool okR = false, okG = false, okB = false;
+    const int r = parts[0].trimmed().toInt(&okR);
+    const int g = parts[1].trimmed().toInt(&okG);
+    const int b = parts[2].trimmed().toInt(&okB);
+    if (!okR || !okG || !okB) {
+        return fallback;
+    }
+    return QColor(std::clamp(r, 0, 255), std::clamp(g, 0, 255), std::clamp(b, 0, 255)).name(QColor::HexRgb);
+}
+
+QString updateFontSpecSize(const QString &spec, const QString &fallbackFamily, int pointSize) {
+    const int clamped = std::clamp(pointSize, 7, 20);
+    if (spec.trimmed().isEmpty()) {
+        return QStringLiteral("%1,%2,-1,5,400,0,0,0,0,0,0,0,0,0,0,1").arg(fallbackFamily).arg(clamped);
+    }
+    QStringList parts = spec.split(QLatin1Char(','));
+    if (parts.size() < 2) {
+        return QStringLiteral("%1,%2,-1,5,400,0,0,0,0,0,0,0,0,0,0,1").arg(fallbackFamily).arg(clamped);
+    }
+    parts[1] = QString::number(clamped);
+    return parts.join(QLatin1Char(','));
+}
+
+int parseFontPointSize(const QString &spec, int fallbackSize) {
+    const QStringList parts = spec.split(QLatin1Char(','));
+    if (parts.size() < 2) {
+        return fallbackSize;
+    }
+    bool ok = false;
+    const int pt = qRound(parts[1].trimmed().toDouble(&ok));
+    return ok && pt >= 6 && pt <= 32 ? pt : fallbackSize;
+}
+
+QString parseFontFamily(const QString &spec, const QString &fallbackFamily) {
+    const QStringList parts = spec.split(QLatin1Char(','));
+    if (parts.isEmpty() || parts[0].trimmed().isEmpty()) {
+        return fallbackFamily;
+    }
+    return parts[0].trimmed();
+}
+
+QString resolveDesktopFile(const QStringList &candidateDesktopIds, const QStringList &desktopDirs, QString *outIcon) {
+    for (const QString &desktopId : candidateDesktopIds) {
+        for (const QString &dir : desktopDirs) {
+            const QString candidate = QDir(dir).filePath(desktopId);
+            if (!QFileInfo::exists(candidate)) {
+                continue;
+            }
+            if (outIcon) {
+                QFile f(candidate);
+                if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+                    QTextStream in(&f);
+                    bool inDesktopEntry = false;
+                    while (!in.atEnd()) {
+                        const QString line = in.readLine().trimmed();
+                        if (line.startsWith(QLatin1Char('['))) {
+                            inDesktopEntry = (line == QStringLiteral("[Desktop Entry]"));
+                            continue;
+                        }
+                        if (inDesktopEntry && line.startsWith(QStringLiteral("Icon="))) {
+                            *outIcon = line.mid(5).trimmed();
+                            break;
+                        }
+                    }
+                }
+            }
+            return candidate;
+        }
+    }
+    return {};
+}
+
+bool findExecutableInDirs(const QString &cmd, const QStringList &binDirs) {
+    if (cmd.isEmpty()) {
+        return false;
+    }
+    if (binDirs.isEmpty()) {
+        return !QStandardPaths::findExecutable(cmd).isEmpty();
+    }
+    return !QStandardPaths::findExecutable(cmd, binDirs).isEmpty();
+}
+
+QString escapeForJsLiteral(const QByteArray &utf8Json) {
+    QString s = QString::fromUtf8(utf8Json);
+    s.replace(QChar(0x2028), QStringLiteral("\\u2028"));
+    s.replace(QChar(0x2029), QStringLiteral("\\u2029"));
+    return s;
+}
+
+} // namespace
+
+QString SystemConfigHelper::defaultWelcomeConfigPath() {
+    return QDir(configDirPath()).filePath(QStringLiteral("siraj-welcomerc"));
+}
+
+QString SystemConfigHelper::defaultLocaleConfigPath() {
+    return QDir(configDirPath()).filePath(QStringLiteral("plasma-localerc"));
+}
+
+QString SystemConfigHelper::defaultKeyboardConfigPath() {
+    return QDir(configDirPath()).filePath(QStringLiteral("kxkbrc"));
+}
+
+QString SystemConfigHelper::defaultKdeGlobalsPath() {
+    return QDir(configDirPath()).filePath(QStringLiteral("kdeglobals"));
+}
+
+QString SystemConfigHelper::defaultAppletsConfigPath() {
+    return QDir(configDirPath()).filePath(QStringLiteral("plasma-org.kde.plasma.desktop-appletsrc"));
+}
+
+WelcomeState SystemConfigHelper::loadWelcomeState(const QString &configPath, const QString &fallbackLang) {
+    WelcomeState st;
+    st.uiLanguage = (fallbackLang == QStringLiteral("en")) ? QStringLiteral("en") : QStringLiteral("ar");
+
+    if (!QFileInfo::exists(configPath)) {
+        return st;
+    }
+
+    KConfig cfg(configPath, KConfig::SimpleConfig);
+    KConfigGroup general(&cfg, QStringLiteral("General"));
+    st.showOnStartup = general.readEntry(QStringLiteral("ShowOnStartup"), true);
+    st.completed = general.readEntry(QStringLiteral("Completed"), false);
+    st.currentStep = std::clamp(general.readEntry(QStringLiteral("CurrentStep"), 0), 0, 4);
+    const QString lang = general.readEntry(QStringLiteral("UiLanguage"), st.uiLanguage);
+    st.uiLanguage = (lang == QStringLiteral("en")) ? QStringLiteral("en") : QStringLiteral("ar");
+    st.localeApplied = general.readEntry(QStringLiteral("LocaleApplied"), false);
+    st.timezoneApplied = general.readEntry(QStringLiteral("TimezoneApplied"), false);
+    st.keyboardApplied = general.readEntry(QStringLiteral("KeyboardApplied"), false);
+    st.prayerApplied = general.readEntry(QStringLiteral("PrayerApplied"), false);
+    st.appearanceApplied = general.readEntry(QStringLiteral("AppearanceApplied"), false);
+    return st;
+}
+
+bool SystemConfigHelper::saveWelcomeState(const QString &configPath, const WelcomeState &state) {
+    QFileInfo fi(configPath);
+    QDir().mkpath(fi.absolutePath());
+
+    KConfig cfg(configPath, KConfig::SimpleConfig);
+    KConfigGroup general(&cfg, QStringLiteral("General"));
+    general.writeEntry(QStringLiteral("ShowOnStartup"), state.showOnStartup);
+    general.writeEntry(QStringLiteral("Completed"), state.completed);
+    general.writeEntry(QStringLiteral("CurrentStep"), std::clamp(state.currentStep, 0, 4));
+    general.writeEntry(QStringLiteral("UiLanguage"), state.uiLanguage == QStringLiteral("en") ? QStringLiteral("en") : QStringLiteral("ar"));
+    general.writeEntry(QStringLiteral("LocaleApplied"), state.localeApplied);
+    general.writeEntry(QStringLiteral("TimezoneApplied"), state.timezoneApplied);
+    general.writeEntry(QStringLiteral("KeyboardApplied"), state.keyboardApplied);
+    general.writeEntry(QStringLiteral("PrayerApplied"), state.prayerApplied);
+    general.writeEntry(QStringLiteral("AppearanceApplied"), state.appearanceApplied);
+    return syncKConfig(cfg);
+}
+
+bool SystemConfigHelper::isLiveSession(const QString &calamaresConfPath, const QString &calamaresExecPath) {
+    const QFileInfo execInfo(calamaresExecPath);
+    return QFileInfo::exists(calamaresConfPath) && execInfo.exists() && execInfo.isExecutable();
+}
+
+QString SystemConfigHelper::readSystemLocale(const QString &localercPath) {
+    if (!QFileInfo::exists(localercPath)) {
+        return QStringLiteral("ar_EG.UTF-8");
+    }
+    KConfig cfg(localercPath, KConfig::SimpleConfig);
+    KConfigGroup formats(&cfg, QStringLiteral("Formats"));
+    const QString lang = formats.readEntry(QStringLiteral("LANG"), QStringLiteral("ar_EG.UTF-8"));
+    return lang.isEmpty() ? QStringLiteral("ar_EG.UTF-8") : lang;
+}
+
+bool SystemConfigHelper::writeSystemLocale(const QString &localercPath, const QString &langCode) {
+    QFileInfo fi(localercPath);
+    QDir().mkpath(fi.absolutePath());
+
+    KConfig cfg(localercPath, KConfig::SimpleConfig);
+    KConfigGroup formats(&cfg, QStringLiteral("Formats"));
+    KConfigGroup translations(&cfg, QStringLiteral("Translations"));
+
+    if (langCode == QStringLiteral("en")) {
+        formats.writeEntry(QStringLiteral("LANG"), QStringLiteral("en_US.UTF-8"));
+        formats.deleteEntry(QStringLiteral("LC_NUMERIC"));
+        formats.deleteEntry(QStringLiteral("LC_MONETARY"));
+        formats.deleteEntry(QStringLiteral("LC_MEASUREMENT"));
+        formats.writeEntry(QStringLiteral("useDetailed"), false);
+        translations.writeEntry(QStringLiteral("LANGUAGE"), QStringLiteral("en_US"));
+    } else {
+        formats.writeEntry(QStringLiteral("LANG"), QStringLiteral("ar_EG.UTF-8"));
+        formats.writeEntry(QStringLiteral("LC_NUMERIC"), QStringLiteral("en_US.UTF-8"));
+        formats.writeEntry(QStringLiteral("LC_MONETARY"), QStringLiteral("en_US.UTF-8"));
+        formats.writeEntry(QStringLiteral("LC_MEASUREMENT"), QStringLiteral("en_US.UTF-8"));
+        formats.writeEntry(QStringLiteral("useDetailed"), true);
+        translations.writeEntry(QStringLiteral("LANGUAGE"), QStringLiteral("ar:en_US"));
+    }
+    return syncKConfig(cfg);
+}
+
+KeyboardState SystemConfigHelper::readKeyboardConfig(const QString &kxkbrcPath) {
+    KeyboardState st;
+    if (!QFileInfo::exists(kxkbrcPath)) {
+        return st;
+    }
+    KConfig cfg(kxkbrcPath, KConfig::SimpleConfig);
+    KConfigGroup layout(&cfg, QStringLiteral("Layout"));
+    st.layoutList = layout.readEntry(QStringLiteral("LayoutList"), st.layoutList);
+    st.options = layout.readEntry(QStringLiteral("Options"), st.options);
+    st.presetId = presetIdForKeyboard(st.layoutList, st.options);
+    return st;
+}
+
+bool SystemConfigHelper::writeKeyboardConfig(const QString &kxkbrcPath,
+                                             const QString &layoutList,
+                                             const QString &options) {
+    QFileInfo fi(kxkbrcPath);
+    QDir().mkpath(fi.absolutePath());
+
+    KConfig cfg(kxkbrcPath, KConfig::SimpleConfig);
+    KConfigGroup layout(&cfg, QStringLiteral("Layout"));
+    layout.writeEntry(QStringLiteral("DisplayNames"), QStringLiteral(","));
+    layout.writeEntry(QStringLiteral("LayoutList"), layoutList);
+    layout.writeEntry(QStringLiteral("Options"), options);
+    layout.writeEntry(QStringLiteral("ResetOldOptions"), true);
+    layout.writeEntry(QStringLiteral("Use"), true);
+    layout.writeEntry(QStringLiteral("VariantList"), QStringLiteral(","));
+    return syncKConfig(cfg);
+}
+
+QString SystemConfigHelper::presetIdForKeyboard(const QString &layoutList, const QString &options) {
+    const QString normLayout = layoutList.trimmed().toLower();
+    const QString normOpt = options.trimmed().toLower();
+    if (normLayout == QStringLiteral("us,ara") && normOpt.contains(QStringLiteral("grp:win_space_toggle"))) {
+        return QStringLiteral("ar_en_win_space");
+    }
+    if (normLayout == QStringLiteral("us,ara")) {
+        return QStringLiteral("ar_en_alt_shift");
+    }
+    if (normLayout == QStringLiteral("ara,us")) {
+        return QStringLiteral("ara_primary_alt_shift");
+    }
+    if (normLayout == QStringLiteral("us")) {
+        return QStringLiteral("en_only");
+    }
+    return QStringLiteral("custom");
+}
+
+QVariantList SystemConfigHelper::keyboardPresetsVariant() {
+    return {
+        QVariantMap{
+            {QStringLiteral("id"), QStringLiteral("ar_en_alt_shift")},
+            {QStringLiteral("layoutList"), QStringLiteral("us,ara")},
+            {QStringLiteral("options"), QStringLiteral("grp:alt_shift_toggle")},
+            {QStringLiteral("nameAr"), QStringLiteral("العربية والإنجليزية (التبديل بـ Alt + Shift)")},
+            {QStringLiteral("nameEn"), QStringLiteral("English + Arabic (Toggle with Alt + Shift)")},
+        },
+        QVariantMap{
+            {QStringLiteral("id"), QStringLiteral("ar_en_win_space")},
+            {QStringLiteral("layoutList"), QStringLiteral("us,ara")},
+            {QStringLiteral("options"), QStringLiteral("grp:win_space_toggle")},
+            {QStringLiteral("nameAr"), QStringLiteral("العربية والإنجليزية (التبديل بـ Super + Space)")},
+            {QStringLiteral("nameEn"), QStringLiteral("English + Arabic (Toggle with Super + Space)")},
+        },
+        QVariantMap{
+            {QStringLiteral("id"), QStringLiteral("ara_primary_alt_shift")},
+            {QStringLiteral("layoutList"), QStringLiteral("ara,us")},
+            {QStringLiteral("options"), QStringLiteral("grp:alt_shift_toggle")},
+            {QStringLiteral("nameAr"), QStringLiteral("العربية أولاً + الإنجليزية (Alt + Shift)")},
+            {QStringLiteral("nameEn"), QStringLiteral("Arabic primary + English (Alt + Shift)")},
+        },
+        QVariantMap{
+            {QStringLiteral("id"), QStringLiteral("en_only")},
+            {QStringLiteral("layoutList"), QStringLiteral("us")},
+            {QStringLiteral("options"), QString()},
+            {QStringLiteral("nameAr"), QStringLiteral("الإنجليزية فقط (US)")},
+            {QStringLiteral("nameEn"), QStringLiteral("English only (US)")},
+        },
+    };
+}
+
+PrayerWidgetConfig SystemConfigHelper::readPrayerWidgetConfig(const QString &appletsRcPath,
+                                                              const QString &welcomeConfigPath) {
+    PrayerWidgetConfig res;
+
+    if (QFileInfo::exists(appletsRcPath)) {
+        KConfig cfg(appletsRcPath, KConfig::SimpleConfig);
+        KConfigGroup containments(&cfg, QStringLiteral("Containments"));
+        const QStringList containmentIds = containments.groupList();
+        for (const QString &cid : containmentIds) {
+            KConfigGroup containment = containments.group(cid);
+            KConfigGroup applets = containment.group(QStringLiteral("Applets"));
+            const QStringList appletIds = applets.groupList();
+            for (const QString &aid : appletIds) {
+                KConfigGroup applet = applets.group(aid);
+                if (applet.readEntry(QStringLiteral("plugin"), QString()) == QStringLiteral("com.github.mazen.salatprayertime")) {
+                    res.found = true;
+                    KConfigGroup general = applet.group(QStringLiteral("Configuration")).group(QStringLiteral("General"));
+                    res.city = general.readEntry(QStringLiteral("city"), QString());
+                    res.country = general.readEntry(QStringLiteral("country"), QString());
+                    res.latitude = general.readEntry(QStringLiteral("latitude"), QString());
+                    res.longitude = general.readEntry(QStringLiteral("longitude"), QString());
+                    res.useCoordinates = general.readEntry(QStringLiteral("useCoordinates"), !res.latitude.isEmpty() && !res.longitude.isEmpty());
+                    res.method = general.readEntry(QStringLiteral("method"), 3);
+                    res.school = general.readEntry(QStringLiteral("school"), 0);
+                    res.languageIndex = general.readEntry(QStringLiteral("languageIndex"), 1);
+                    return res;
+                }
+            }
+        }
+    }
+
+    if (QFileInfo::exists(welcomeConfigPath)) {
+        KConfig wcfg(welcomeConfigPath, KConfig::SimpleConfig);
+        KConfigGroup prayer(&wcfg, QStringLiteral("PrayerSetup"));
+        if (prayer.exists()) {
+            res.city = prayer.readEntry(QStringLiteral("City"), QString());
+            res.country = prayer.readEntry(QStringLiteral("Country"), QString());
+            res.latitude = prayer.readEntry(QStringLiteral("Latitude"), QString());
+            res.longitude = prayer.readEntry(QStringLiteral("Longitude"), QString());
+            res.useCoordinates = prayer.readEntry(QStringLiteral("UseCoordinates"), true);
+            res.method = prayer.readEntry(QStringLiteral("Method"), 3);
+            res.school = prayer.readEntry(QStringLiteral("School"), 0);
+            res.languageIndex = prayer.readEntry(QStringLiteral("LanguageIndex"), 1);
+        }
+    }
+    return res;
+}
+
+bool SystemConfigHelper::writePrayerWidgetConfig(const QString &appletsRcPath,
+                                                 const QString &welcomeConfigPath,
+                                                 const PrayerWidgetConfig &cfg) {
+    // Save user's chosen prayer settings in siraj-welcomerc for resume/reference
+    {
+        QFileInfo fi(welcomeConfigPath);
+        QDir().mkpath(fi.absolutePath());
+        KConfig wcfg(welcomeConfigPath, KConfig::SimpleConfig);
+        KConfigGroup prayer(&wcfg, QStringLiteral("PrayerSetup"));
+        prayer.writeEntry(QStringLiteral("City"), cfg.city);
+        prayer.writeEntry(QStringLiteral("Country"), cfg.country);
+        prayer.writeEntry(QStringLiteral("Latitude"), cfg.latitude);
+        prayer.writeEntry(QStringLiteral("Longitude"), cfg.longitude);
+        prayer.writeEntry(QStringLiteral("UseCoordinates"), cfg.useCoordinates);
+        prayer.writeEntry(QStringLiteral("Method"), cfg.method);
+        prayer.writeEntry(QStringLiteral("School"), cfg.school);
+        prayer.writeEntry(QStringLiteral("LanguageIndex"), cfg.languageIndex);
+        syncKConfig(wcfg);
+    }
+
+    if (!QFileInfo::exists(appletsRcPath)) {
+        return false;
+    }
+
+    KConfig appletsCfg(appletsRcPath, KConfig::SimpleConfig);
+    KConfigGroup containments(&appletsCfg, QStringLiteral("Containments"));
+    bool updatedAny = false;
+    const QStringList containmentIds = containments.groupList();
+    for (const QString &cid : containmentIds) {
+        KConfigGroup containment = containments.group(cid);
+        KConfigGroup applets = containment.group(QStringLiteral("Applets"));
+        const QStringList appletIds = applets.groupList();
+        for (const QString &aid : appletIds) {
+            KConfigGroup applet = applets.group(aid);
+            if (applet.readEntry(QStringLiteral("plugin"), QString()) == QStringLiteral("com.github.mazen.salatprayertime")) {
+                KConfigGroup general = applet.group(QStringLiteral("Configuration")).group(QStringLiteral("General"));
+                general.writeEntry(QStringLiteral("city"), cfg.city);
+                general.writeEntry(QStringLiteral("country"), cfg.country);
+                general.writeEntry(QStringLiteral("latitude"), cfg.latitude);
+                general.writeEntry(QStringLiteral("longitude"), cfg.longitude);
+                general.writeEntry(QStringLiteral("useCoordinates"), cfg.useCoordinates);
+                general.writeEntry(QStringLiteral("method"), cfg.method);
+                general.writeEntry(QStringLiteral("school"), cfg.school);
+                general.writeEntry(QStringLiteral("languageIndex"), cfg.languageIndex);
+                updatedAny = true;
+            }
+        }
+    }
+    if (updatedAny) {
+        syncKConfig(appletsCfg);
+    }
+    return updatedAny;
+}
+
+QString SystemConfigHelper::buildPlasmaShellPrayerScript(const PrayerWidgetConfig &cfg, bool addIfMissing) {
+    QJsonObject payload{
+        {QStringLiteral("city"), cfg.city},
+        {QStringLiteral("country"), cfg.country},
+        {QStringLiteral("latitude"), cfg.latitude},
+        {QStringLiteral("longitude"), cfg.longitude},
+        {QStringLiteral("useCoordinates"), cfg.useCoordinates},
+        {QStringLiteral("method"), cfg.method},
+        {QStringLiteral("school"), cfg.school},
+        {QStringLiteral("languageIndex"), cfg.languageIndex},
+        {QStringLiteral("addIfMissing"), addIfMissing},
+    };
+    const QString jsonStr = escapeForJsLiteral(QJsonDocument(payload).toJson(QJsonDocument::Compact));
+
+    return QStringLiteral(
+        "var cfg = %1;\n"
+        "var pluginId = 'com.github.mazen.salatprayertime';\n"
+        "var updated = 0;\n"
+        "function applyToWidget(w) {\n"
+        "  w.currentConfigGroup = ['General'];\n"
+        "  w.writeConfig('city', cfg.city);\n"
+        "  w.writeConfig('country', cfg.country);\n"
+        "  w.writeConfig('latitude', cfg.latitude);\n"
+        "  w.writeConfig('longitude', cfg.longitude);\n"
+        "  w.writeConfig('useCoordinates', cfg.useCoordinates);\n"
+        "  w.writeConfig('method', cfg.method);\n"
+        "  w.writeConfig('school', cfg.school);\n"
+        "  w.writeConfig('languageIndex', cfg.languageIndex);\n"
+        "  updated += 1;\n"
+        "}\n"
+        "var allPanels = panels();\n"
+        "for (var i = 0; i < allPanels.length; ++i) {\n"
+        "  var ws = allPanels[i].widgets();\n"
+        "  for (var j = 0; j < ws.length; ++j) {\n"
+        "    if (ws[j].type === pluginId) applyToWidget(ws[j]);\n"
+        "  }\n"
+        "}\n"
+        "var allDesktops = desktops();\n"
+        "for (var i = 0; i < allDesktops.length; ++i) {\n"
+        "  var ws = allDesktops[i].widgets();\n"
+        "  for (var j = 0; j < ws.length; ++j) {\n"
+        "    if (ws[j].type === pluginId) applyToWidget(ws[j]);\n"
+        "  }\n"
+        "}\n"
+        "if (updated === 0 && cfg.addIfMissing && allPanels.length > 0) {\n"
+        "  var added = allPanels[0].addWidget(pluginId);\n"
+        "  if (added) applyToWidget(added);\n"
+        "}\n"
+        "String(updated);\n").arg(jsonStr);
+}
+
+QList<ColorSchemeInfo> SystemConfigHelper::scanColorSchemes(const QStringList &searchDirs) {
+    struct CuratedMeta {
+        const char *id;
+        const char *nameAr;
+        const char *nameEn;
+    };
+    static const CuratedMeta curated[] = {
+        {"SirajZumurrud", "زمرد سراج (داكن)", "Siraj Zumurrud (Dark)"},
+        {"BreezeDark", "نسيم داكن (Breeze Dark)", "Breeze Dark"},
+        {"BreezeLight", "نسيم فاتح (Breeze Light)", "Breeze Light"},
+        {"BreezeClassic", "نسيم كلاسيكي (Breeze Classic)", "Breeze Classic"},
+        {"Darkly", "داكن ناعم (Darkly)", "Darkly"},
+    };
+
+    QList<ColorSchemeInfo> result;
+    QStringList seenIds;
+
+    auto findSchemeFile = [&searchDirs](const QString &id) -> QString {
+        for (const QString &dir : searchDirs) {
+            const QString candidate = QDir(dir).filePath(id + QStringLiteral(".colors"));
+            if (QFileInfo::exists(candidate)) {
+                return candidate;
+            }
+        }
+        return {};
+    };
+
+    auto parseScheme = [](const QString &id, const QString &filePath, const QString &nameAr, const QString &nameEn) -> ColorSchemeInfo {
+        KConfig cfg(filePath, KConfig::SimpleConfig);
+        KConfigGroup general(&cfg, QStringLiteral("General"));
+        KConfigGroup win(&cfg, QStringLiteral("Colors:Window"));
+        KConfigGroup view(&cfg, QStringLiteral("Colors:View"));
+        KConfigGroup sel(&cfg, QStringLiteral("Colors:Selection"));
+
+        const QString bgHex = rgbStringToHex(win.readEntry(QStringLiteral("BackgroundNormal"), QStringLiteral("34,34,34")), QStringLiteral("#222222"));
+        const QString surfaceHex = rgbStringToHex(view.readEntry(QStringLiteral("BackgroundNormal"), QStringLiteral("44,44,44")), QStringLiteral("#2C2C2C"));
+        QString accentRaw = general.readEntry(QStringLiteral("AccentColor"), QString());
+        if (accentRaw.isEmpty()) {
+            accentRaw = sel.readEntry(QStringLiteral("BackgroundNormal"), QStringLiteral("61,174,233"));
+        }
+        const QString accentHex = rgbStringToHex(accentRaw, QStringLiteral("#59CD90"));
+        const QString textHex = rgbStringToHex(win.readEntry(QStringLiteral("ForegroundNormal"), QStringLiteral("239,240,241")), QStringLiteral("#EFF0F1"));
+        const QColor bgCol(bgHex);
+        const bool isDark = bgCol.lightness() < 128;
+
+        const QString displayName = general.readEntry(QStringLiteral("Name"), id);
+        return ColorSchemeInfo{
+            id,
+            nameAr.isEmpty() ? displayName : nameAr,
+            nameEn.isEmpty() ? displayName : nameEn,
+            bgHex,
+            surfaceHex,
+            accentHex,
+            textHex,
+            isDark,
+        };
+    };
+
+    for (const auto &meta : curated) {
+        const QString id = QString::fromUtf8(meta.id);
+        const QString path = findSchemeFile(id);
+        if (!path.isEmpty() && !seenIds.contains(id)) {
+            seenIds.append(id);
+            result.append(parseScheme(id, path, QString::fromUtf8(meta.nameAr), QString::fromUtf8(meta.nameEn)));
+        }
+    }
+
+    return result;
+}
+
+QList<WallpaperInfo> SystemConfigHelper::scanWallpapers(const QStringList &searchDirs) {
+    struct WallpaperMeta {
+        const char *filename;
+        const char *id;
+        const char *nameAr;
+        const char *nameEn;
+    };
+    static const WallpaperMeta known[] = {
+        {"siraj-wallpaper-greenmoon.png", "greenmoon", "القمر الأخضر (الافتراضية)", "Green Moon (Default)"},
+        {"siraj-wallpaper-masjid.png", "masjid", "المسجد", "Masjid"},
+        {"siraj-wallpaper-pyramids.png", "pyramids", "الأهرامات", "Pyramids"},
+    };
+
+    QList<WallpaperInfo> result;
+    QStringList seenIds;
+
+    for (const auto &meta : known) {
+        const QString fn = QString::fromUtf8(meta.filename);
+        for (const QString &dir : searchDirs) {
+            const QString candidate = QDir(dir).filePath(fn);
+            if (QFileInfo::exists(candidate) && !seenIds.contains(QString::fromUtf8(meta.id))) {
+                seenIds.append(QString::fromUtf8(meta.id));
+                result.append(WallpaperInfo{
+                    QString::fromUtf8(meta.id),
+                    QString::fromUtf8(meta.nameAr),
+                    QString::fromUtf8(meta.nameEn),
+                    candidate,
+                });
+                break;
+            }
+        }
+    }
+    return result;
+}
+
+AppearanceState SystemConfigHelper::readAppearanceState(const QString &kdeGlobalsPath) {
+    AppearanceState st;
+    if (!QFileInfo::exists(kdeGlobalsPath)) {
+        return st;
+    }
+    KConfig cfg(kdeGlobalsPath, KConfig::SimpleConfig);
+    KConfigGroup general(&cfg, QStringLiteral("General"));
+    KConfigGroup kde(&cfg, QStringLiteral("KDE"));
+    st.colorScheme = general.readEntry(QStringLiteral("ColorScheme"), st.colorScheme);
+    st.lookAndFeel = kde.readEntry(QStringLiteral("LookAndFeelPackage"), st.lookAndFeel);
+    const QString fontSpec = general.readEntry(QStringLiteral("font"), QString());
+    st.fontFamily = parseFontFamily(fontSpec, st.fontFamily);
+    st.fontPointSize = parseFontPointSize(fontSpec, st.fontPointSize);
+    return st;
+}
+
+bool SystemConfigHelper::writeFontPointSize(const QString &kdeGlobalsPath, int pointSize) {
+    QFileInfo fi(kdeGlobalsPath);
+    QDir().mkpath(fi.absolutePath());
+
+    const int clamped = std::clamp(pointSize, 8, 16);
+    const int smallPt = std::max(7, clamped - 2);
+
+    KConfig cfg(kdeGlobalsPath, KConfig::SimpleConfig);
+    KConfigGroup general(&cfg, QStringLiteral("General"));
+    general.writeEntry(QStringLiteral("font"), updateFontSpecSize(general.readEntry(QStringLiteral("font"), QString()), QStringLiteral("IBM Plex Sans"), clamped));
+    general.writeEntry(QStringLiteral("menuFont"), updateFontSpecSize(general.readEntry(QStringLiteral("menuFont"), QString()), QStringLiteral("IBM Plex Sans"), clamped));
+    general.writeEntry(QStringLiteral("toolBarFont"), updateFontSpecSize(general.readEntry(QStringLiteral("toolBarFont"), QString()), QStringLiteral("IBM Plex Sans"), clamped));
+    general.writeEntry(QStringLiteral("smallestReadableFont"), updateFontSpecSize(general.readEntry(QStringLiteral("smallestReadableFont"), QString()), QStringLiteral("IBM Plex Sans"), smallPt));
+    general.writeEntry(QStringLiteral("fixed"), updateFontSpecSize(general.readEntry(QStringLiteral("fixed"), QString()), QStringLiteral("JetBrainsMono Nerd Font"), clamped));
+    return syncKConfig(cfg);
+}
+
+QStringList SystemConfigHelper::defaultDesktopDirs() {
+    QStringList dirs = QStandardPaths::standardLocations(QStandardPaths::ApplicationsLocation);
+    const QStringList flatpakDirs = {
+        QDir::homePath() + QStringLiteral("/.local/share/flatpak/exports/share/applications"),
+        QStringLiteral("/var/lib/flatpak/exports/share/applications"),
+    };
+    for (const QString &d : flatpakDirs) {
+        if (!dirs.contains(d)) {
+            dirs.append(d);
+        }
+    }
+    return dirs;
+}
+
+QList<CuratedAppInfo> SystemConfigHelper::scanCuratedApps(const QStringList &desktopDirs, const QStringList &binDirs) {
+    struct AppDef {
+        const char *id;
+        const char *category;
+        const char *nameAr;
+        const char *nameEn;
+        const char *descAr;
+        const char *descEn;
+        const char *iconName;
+        const char *fallbackIcon;
+        QStringList desktopIds;
+        const char *fallbackCmd;
+        const char *discoverPkg;
+    };
+
+    const QList<AppDef> defs = {
+        {
+            "siraj-terminal", "productivity",
+            "طرفية سراج", "Siraj Terminal",
+            "طرفية مسرّعة بالعتاد مع صدفة Fish وأوامر عربية ودعم BiDi.",
+            "GPU-accelerated KDE terminal with Fish shell, Arabic commands, and BiDi.",
+            "utilities-terminal", "utilities-terminal",
+            {QStringLiteral("org.sirajos.terminal.desktop")},
+            "siraj-terminal", ""
+        },
+        {
+            "waterfox", "productivity",
+            "متصفح Waterfox", "Waterfox Browser",
+            "متصفح ويب مضبوط بإضافات حجب الإعلانات والتصفية ومصحف المتصفح.",
+            "Default browser pre-configured with uBlock Origin, SponsorBlock, HaramBlur, and Quran Tab.",
+            "waterfox", "internet-web-browser",
+            {QStringLiteral("waterfox.desktop")},
+            "waterfox", ""
+        },
+        {
+            "kwi", "productivity",
+            "طرفية Kwi", "Kwi Terminal",
+            "طرفية كيدي اختيارية مبنية على Kitty.",
+            "Optional KDE terminal powered by Kitty.",
+            "org.kde.kwi", "utilities-terminal",
+            {QStringLiteral("org.kde.kwi.desktop")},
+            "kwi", "org.kde.kwi"
+        },
+        {
+            "telegram", "productivity",
+            "تيليجرام", "Telegram Desktop",
+            "تطبيق تيليجرام لسطح المكتب.",
+            "Telegram messaging app for the desktop.",
+            "org.telegram.desktop", "internet-chat",
+            {QStringLiteral("org.telegram.desktop.desktop")},
+            "telegram-desktop", "org.telegram.desktop"
+        },
+        {
+            "altaqwaa", "islamic",
+            "تطبيق التقوى", "Altaqwaa",
+            "تطبيق سطح مكتب متكامل لمواقيت الصلاة والمصحف والأذكار دون اتصال.",
+            "Offline desktop companion for prayer times, Noble Quran, and Adhkar.",
+            "org.altaqwaa.Altaqwaa", "qrc:/org/sirajos/welcome/assets/mosque.svg",
+            {QStringLiteral("org.altaqwaa.Altaqwaa.desktop")},
+            "", "org.altaqwaa.Altaqwaa"
+        },
+        {
+            "siraj-webapp-quran", "islamic",
+            "القرآن الكريم", "Quran.com App",
+            "قراءة وتلاوة وتدبر القرآن الكريم كتطبيق ويب مستقل في نافذة هادئة.",
+            "Read, listen, and study the Noble Quran in a distraction-free desktop window.",
+            "siraj-webapp-quran", "qrc:/org/sirajos/welcome/assets/siraj-webapp-quran.png",
+            {QStringLiteral("siraj-webapp-quran.desktop")},
+            "", "siraj-webapp-quran"
+        },
+        {
+            "siraj-webapp-qaf", "islamic",
+            "مساعد قاف AI", "Qaf AI",
+            "مساعد بحثي إسلامي ذكي مدعوم بالكتب والمصادر الإسلامية الموثوقة.",
+            "Islamic research assistant grounded in authentic Islamic books.",
+            "siraj-webapp-qaf", "qrc:/org/sirajos/welcome/assets/siraj-webapp-qaf.png",
+            {QStringLiteral("siraj-webapp-qaf.desktop")},
+            "", "siraj-webapp-qaf"
+        },
+        {
+            "siraj-webapp-freequraneducation", "islamic",
+            "تعليم القرآن الحر", "Free Quran Education",
+            "دروس مرئية وتدبر للقرآن الكريم كتطبيق مستقل عبر متصفح النظام.",
+            "Visual Quran education and tafsir lessons in an isolated web app window.",
+            "siraj-webapp-freequraneducation", "qrc:/org/sirajos/welcome/assets/siraj-webapp-freequraneducation.png",
+            {QStringLiteral("siraj-webapp-freequraneducation.desktop")},
+            "", "siraj-webapp-freequraneducation"
+        },
+        {
+            "vscodium", "productivity",
+            "محرر الأكواد VSCodium", "VSCodium",
+            "محرر برمجة مفتوح المصدر متاح للتثبيت من Discover.",
+            "Open-source code editor available to install from Discover.",
+            "vscodium", "accessories-text-editor",
+            {QStringLiteral("com.vscodium.codium.desktop"), QStringLiteral("codium.desktop"), QStringLiteral("com.visualstudio.CodeOSS.desktop")},
+            "codium", "com.vscodium.codium"
+        },
+        {
+            "libreoffice", "productivity",
+            "مكتب LibreOffice", "LibreOffice Writer",
+            "حزمة مكتبية متكاملة للمستندات والجداول والعروض مع دعم كامل للعربية.",
+            "Full office suite for documents, spreadsheets, and slides with Arabic language pack.",
+            "libreoffice-writer", "x-office-document",
+            {QStringLiteral("org.libreoffice.LibreOffice.desktop"), QStringLiteral("libreoffice-writer.desktop")},
+            "libreoffice", "org.libreoffice.LibreOffice"
+        },
+        {
+            "drion", "compat",
+            "تطبيقات أندرويد (Drion)", "Drion Android Apps",
+            "تشغيل وإدارة تطبيقات أندرويد بسلاسة على سطح مكتب سراج.",
+            "Run and manage Android applications cleanly on your Siraj desktop.",
+            "io.actinis.drion.launcher", "smartphone",
+            {QStringLiteral("io.actinis.drion.launcher.desktop")},
+            "", "io.actinis.drion.launcher"
+        },
+        {
+            "artcraft", "compat",
+            "ArtCraft", "ArtCraft Launcher",
+            "مشغّل اختياري لأدوات ArtCraft.",
+            "Optional launcher for ArtCraft tools.",
+            "ai.storyteller.artcraft-launcher", "applications-graphics",
+            {QStringLiteral("ai.storyteller.artcraft-launcher.desktop")},
+            "", "ai.storyteller.artcraft-launcher"
+        },
+        {
+            "bottles", "compat",
+            "برامج ويندوز (Bottles)", "Bottles (Windows Apps)",
+            "تشغيل برامج وتطبيقات ويندوز ببيئة معزولة مع طبقات التوافق.",
+            "Run Windows applications in clean prefixes powered by Wine and DXVK.",
+            "com.usebottles.bottles", "application-x-ms-dos-executable",
+            {QStringLiteral("com.usebottles.bottles.desktop")},
+            "", "com.usebottles.bottles"
+        },
+        {
+            "haruna", "productivity",
+            "مشغل الوسائط Haruna", "Haruna Media Player",
+            "مشغل فيديو ووسائط خفيف متكامل مع واجهة كيدي.",
+            "Fast Qt/KDE video and media player built on mpv.",
+            "haruna", "multimedia-video-player",
+            {QStringLiteral("org.kde.haruna.desktop")},
+            "haruna", "org.kde.haruna"
+        },
+        {
+            "parabolic", "productivity",
+            "تنزيل الوسائط Parabolic", "Parabolic",
+            "أداة بسيطة لتنزيل المقاطع والصوتيات بصيغ متعددة.",
+            "Simple media downloader for saving offline audio and video.",
+            "org.nickvision.tubeconverter", "folder-download",
+            {QStringLiteral("org.nickvision.tubeconverter.desktop")},
+            "", "org.nickvision.tubeconverter"
+        },
+        {
+            "zapzap", "productivity",
+            "تطبيق واتساب ZapZap", "ZapZap",
+            "عميل واتساب متكامل مع تنبيهات وواجهة سطح المكتب.",
+            "Native-feeling WhatsApp desktop client integrated with KDE notifications.",
+            "com.rtosta.zapzap", "internet-chat",
+            {QStringLiteral("com.rtosta.zapzap.desktop")},
+            "zapzap", "com.rtosta.zapzap"
+        },
+    };
+
+    QList<CuratedAppInfo> out;
+    for (const auto &d : defs) {
+        QString parsedIcon;
+        const QString desktopPath = resolveDesktopFile(d.desktopIds, desktopDirs, &parsedIcon);
+        const QString fallbackCmd = QString::fromUtf8(d.fallbackCmd);
+        const bool binExists = !desktopPath.isEmpty() || findExecutableInDirs(fallbackCmd, binDirs);
+
+        CuratedAppInfo info;
+        info.id = QString::fromUtf8(d.id);
+        info.category = QString::fromUtf8(d.category);
+        info.nameAr = QString::fromUtf8(d.nameAr);
+        info.nameEn = QString::fromUtf8(d.nameEn);
+        info.descAr = QString::fromUtf8(d.descAr);
+        info.descEn = QString::fromUtf8(d.descEn);
+        info.iconName = desktopPath.isEmpty() ? QString::fromUtf8(d.fallbackIcon)
+                                              : (parsedIcon.isEmpty() ? QString::fromUtf8(d.iconName) : parsedIcon);
+        info.fallbackIcon = QString::fromUtf8(d.fallbackIcon);
+        info.desktopFilePath = desktopPath;
+        info.fallbackCommand = fallbackCmd;
+        info.discoverPackage = QString::fromUtf8(d.discoverPkg);
+        info.installed = binExists;
+        out.append(info);
+    }
+    return out;
+}
+
+} // namespace SirajWelcome

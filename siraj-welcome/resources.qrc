@@ -1,0 +1,22 @@
+<RCC>
+    <qresource prefix="/org/sirajos/welcome">
+        <file>assets/siraj-mark-color.svg</file>
+        <file>assets/siraj-mark-symbolic.svg</file>
+        <file>assets/siraj-badge-blue.svg</file>
+        <file>assets/siraj-badge-dark.svg</file>
+        <file>assets/siraj-lockup-bilingual-color.svg</file>
+        <file>assets/siraj-lockup-bilingual-darkbg.svg</file>
+        <file>assets/mosque.svg</file>
+        <file>assets/siraj-webapp-quran.png</file>
+        <file>assets/siraj-webapp-qaf.png</file>
+        <file>assets/siraj-webapp-freequraneducation.png</file>
+        <file>qml/Main.qml</file>
+        <file>qml/components/SidebarRail.qml</file>
+        <file>qml/components/StepFooter.qml</file>
+        <file>qml/pages/WelcomePage.qml</file>
+        <file>qml/pages/DevicePrayerPage.qml</file>
+        <file>qml/pages/AppearancePage.qml</file>
+        <file>qml/pages/AppsPage.qml</file>
+        <file>qml/pages/SummaryPage.qml</file>
+    </qresource>
+</RCC>

@@ -1,0 +1,499 @@
+#!/usr/bin/env python3
+"""Siraj OS Arabic package manager wrapper built on libdnf5 and dnf5."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from typing import Iterable, List, Optional, Tuple
+
+import libdnf5
+
+USE_COLOR = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
+
+C_RESET = "\033[0m" if USE_COLOR else ""
+C_BOLD = "\033[1m" if USE_COLOR else ""
+C_DIM = "\033[2m" if USE_COLOR else ""
+C_AMBER = "\033[38;2;250;192;94m" if USE_COLOR else ""
+C_EMERALD = "\033[38;2;89;205;144m" if USE_COLOR else ""
+C_CORAL = "\033[38;2;238;99;82m" if USE_COLOR else ""
+C_BLUE = "\033[38;2;63;167;214m" if USE_COLOR else ""
+
+ACTION_LABELS = {
+    libdnf5.transaction.TransactionItemAction_INSTALL: ("تثبيت", C_EMERALD),
+    libdnf5.transaction.TransactionItemAction_UPGRADE: ("ترقية", C_BLUE),
+    libdnf5.transaction.TransactionItemAction_DOWNGRADE: ("تخفيض إصدار", C_AMBER),
+    libdnf5.transaction.TransactionItemAction_REINSTALL: ("إعادة تثبيت", C_AMBER),
+    libdnf5.transaction.TransactionItemAction_REMOVE: ("إزالة", C_CORAL),
+    libdnf5.transaction.TransactionItemAction_REPLACED: ("استبدال", C_DIM),
+    libdnf5.transaction.TransactionItemAction_REASON_CHANGE: ("تغيير سبب", C_DIM),
+}
+
+COMMAND_ALIASES = {
+    # Install
+    "تثبيت": "install",
+    "ثبت": "install",
+    "نصب": "install",
+    "install": "install",
+    "in": "install",
+    # Upgrade
+    "تحديث": "upgrade",
+    "حدث": "upgrade",
+    "ترقية": "upgrade",
+    "upgrade": "upgrade",
+    "up": "upgrade",
+    "update": "upgrade",
+    # Remove
+    "ازالة": "remove",
+    "إزالة": "remove",
+    "ازل": "remove",
+    "أزل": "remove",
+    "حذف": "remove",
+    "احذف": "remove",
+    "remove": "remove",
+    "rm": "remove",
+    # Reinstall
+    "اعادة_تثبيت": "reinstall",
+    "إعادة_تثبيت": "reinstall",
+    "reinstall": "reinstall",
+    # Search
+    "بحث": "search",
+    "ابحث": "search",
+    "search": "search",
+    "se": "search",
+    # Info
+    "معلومات": "info",
+    "تفاصيل": "info",
+    "info": "info",
+    # List installed
+    "المثبتة": "list",
+    "قائمة": "list",
+    "الكل": "list",
+    "list": "list",
+    # Check upgrade
+    "فحص": "check-upgrade",
+    "تحديثات": "check-upgrade",
+    "check-upgrade": "check-upgrade",
+    # Clean / Autoremove
+    "تنظيف": "clean",
+    "نظف": "clean",
+    "autoremove": "autoremove",
+    "clean": "clean",
+    # Repolist
+    "مستودعات": "repolist",
+    "المستودعات": "repolist",
+    "repolist": "repolist",
+    # History
+    "سجل": "history",
+    "السجل": "history",
+    "history": "history",
+    # Help
+    "مساعدة": "help",
+    "اوامر": "help",
+    "أوامر": "help",
+    "help": "help",
+    "-h": "help",
+    "--help": "help",
+    "-م": "help",
+    "--مساعدة": "help",
+}
+
+YES_TOKENS = {"ن", "نعم", "y", "yes"}
+YES_FLAGS = {"-y", "--yes", "-ن", "--نعم"}
+REFRESH_FLAGS = {"--refresh", "-ت", "--تحديث"}
+
+
+def ltr(text: str) -> str:
+    """Wrap LTR tokens (flags, package names, English tags) with Unicode LRI/PDI."""
+    return f"\u2066{text}\u2069"
+
+
+def rtl(text: str) -> str:
+    """Mark an Arabic line/segment with RLM + RLI/PDI so brackets do not flip."""
+    return f"\u200f{text}"
+
+
+def fmt_size(num_bytes: int) -> str:
+    """Format byte counts in human-readable units."""
+    value = float(max(num_bytes, 0))
+    for unit in ("B", "KiB", "MiB", "GiB"):
+        if value < 1024.0 or unit == "GiB":
+            if unit == "B":
+                return ltr(f"{int(value)} {unit}")
+            return ltr(f"{value:.1f} {unit}")
+        value /= 1024.0
+    return ltr(f"{value:.1f} GiB")
+
+
+def print_header(title: str) -> None:
+    print(rtl(f"{C_AMBER}{C_BOLD}═══ {title} ═══{C_RESET}"))
+
+
+def print_help() -> None:
+    print_header(f"حزم — مدير حزم سراج بالعربية {ltr('(DNF5)')}")
+    print(rtl(f"{C_EMERALD}الاستخدام:{C_RESET} حزم <الأمر> \u2067[الحزم / الخيارات]\u2069\n"))
+    rows = [
+        ("تثبيت <حزمة...>", "تثبيت حزمة أو أكثر مع معاينة التبعيات قبل التأكيد"),
+        ("تحديث [حزمة...]", "تحديث النظام بالكامل أو تحديث حزم محددة"),
+        ("ازالة <حزمة...>", "إزالة حزمة مع تحذير وتأكيد قبل التنفيذ"),
+        ("بحث <كلمة>", "البحث عن حزم في المستودعات"),
+        ("معلومات <حزمة>", "عرض تفاصيل الحزمة وحالتها بالعربية"),
+        ("المثبتة [نمط]", "عرض الحزم المثبتة على النظام"),
+        ("فحص", "فحص التحديثات المتوفرة بدون تثبيت"),
+        ("تنظيف", "حذف التبعيات غير المستخدمة وتنظيف الذاكرة المؤقتة"),
+        ("مستودعات", "عرض مستودعات الحزم المفعّلة"),
+        ("سجل", "عرض سجل عمليات التثبيت والتحديث السابقة"),
+    ]
+    for cmd, desc in rows:
+        print(rtl(f"  {C_BLUE}• حزم {cmd}{C_RESET} — {desc}"))
+    print(rtl(f"\n{C_AMBER}الخيارات:{C_RESET}"))
+    print(rtl(f"  • {ltr('-ن')} / {ltr('--نعم')} / {ltr('-y')} — تنفيذ العملية مباشرة بدون سؤال التأكيد"))
+    print(rtl(f"  • {ltr('-ت')} / {ltr('--تحديث')} — تحديث بيانات المستودعات قبل الفحص أو التثبيت"))
+    print(rtl(f"\n{C_DIM}مثال: حزم تثبيت {ltr('htop')}  |  حزم بحث {ltr('firefox')}  |  حزم تحديث {ltr('-ت')}{C_RESET}"))
+
+
+def create_base(load_available: bool = True) -> libdnf5.base.Base:
+    """Initialize libdnf5 Base using system cached metadata."""
+    base = libdnf5.base.Base()
+    base.load_config()
+    if os.path.isdir("/var/cache/libdnf5"):
+        base.get_config().cachedir = "/var/cache/libdnf5"
+    base.setup()
+    repo_sack = base.get_repo_sack()
+    repo_sack.create_repos_from_system_configuration()
+    if load_available:
+        try:
+            repo_sack.load_repos()
+        except Exception:
+            repo_sack.load_repos(libdnf5.repo.Repo.Type_SYSTEM)
+    else:
+        repo_sack.load_repos(libdnf5.repo.Repo.Type_SYSTEM)
+    return base
+
+
+def run_dnf5(args: List[str], needs_root: bool = False) -> int:
+    """Run dnf5 directly or via sudo without shell interpolation."""
+    cmd = ["dnf5"] + args
+    if needs_root and os.geteuid() != 0:
+        cmd = ["sudo"] + cmd
+    try:
+        return subprocess.run(cmd, check=False).returncode
+    except FileNotFoundError:
+        print(f"{C_CORAL}خطأ: لم يُعثر على الأداة dnf5 أو sudo.{C_RESET}", file=sys.stderr)
+        return 127
+    except KeyboardInterrupt:
+        print(f"\n{C_AMBER}تم إلغاء العملية من قِبل المستخدم.{C_RESET}")
+        return 130
+
+
+def parse_flags(args: List[str]) -> Tuple[bool, bool, List[str]]:
+    """Extract Arabic/English auto-yes and refresh flags cleanly."""
+    auto_yes = False
+    refresh = False
+    clean_args: List[str] = []
+    for arg in args:
+        if arg in YES_FLAGS:
+            auto_yes = True
+        elif arg in REFRESH_FLAGS:
+            refresh = True
+        else:
+            clean_args.append(arg)
+    return auto_yes, refresh, clean_args
+
+
+def confirm_arabic(prompt: str, auto_yes: bool) -> bool:
+    """Prompt user for [ن/ل] confirmation unless -y/-ن was passed."""
+    if auto_yes:
+        return True
+    try:
+        answer = input(rtl(f"\n{C_AMBER}{C_BOLD}{prompt} \u2067[ن/ل]\u2069: {C_RESET}")).strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return False
+    return answer in YES_TOKENS
+
+
+def print_tx_preview(tx_items: Iterable[object]) -> Tuple[int, int, int]:
+    """Print transaction summary table in Arabic and return counts & sizes."""
+    total_dl = 0
+    total_inst = 0
+    count = 0
+    print(rtl(f"\n{C_BOLD}ملخص العملية:{C_RESET}"))
+    for item in tx_items:
+        pkg = item.get_package()
+        action = item.get_action()
+        label, color = ACTION_LABELS.get(action, ("تغيير", C_DIM))
+        dl = pkg.get_download_size()
+        inst = pkg.get_install_size()
+        total_dl += dl
+        total_inst += inst
+        count += 1
+        meta = ltr(f"{pkg.get_evr()} ({pkg.get_arch()}) • {pkg.get_repo_id()}")
+        print(rtl(
+            f"  {color}[{label}]{C_RESET} "
+            f"{C_BOLD}{ltr(pkg.get_name())}{C_RESET} "
+            f"{C_DIM}{meta} • {fmt_size(dl)}{C_RESET}"
+        ))
+    print(rtl(
+        f"\n{C_BLUE}العدد الإجمالي:{C_RESET} {count} حزمة | "
+        f"{C_BLUE}حجم التنزيل:{C_RESET} {fmt_size(total_dl)} | "
+        f"{C_BLUE}حجم التثبيت:{C_RESET} {fmt_size(total_inst)}"
+    ))
+    return count, total_dl, total_inst
+
+
+def cmd_search(terms: List[str]) -> int:
+    if not terms:
+        print(f"{C_CORAL}الاستخدام: حزم بحث <كلمة_البحث>{C_RESET}", file=sys.stderr)
+        return 1
+
+    base = create_base(load_available=True)
+    query = libdnf5.rpm.PackageQuery(base)
+    needle = terms[0].lower()
+
+    seen = {}
+    for pkg in query:
+        name = pkg.get_name()
+        summary = pkg.get_summary() or ""
+        haystack = f"{name} {summary}".lower()
+        if all(t.lower() in haystack for t in terms):
+            is_inst = pkg.is_installed()
+            prev = seen.get(name)
+            if prev is None or (is_inst and not prev[3]):
+                seen[name] = (name, pkg.get_evr(), summary, is_inst, pkg.get_repo_id())
+
+    if not seen:
+        print(f"{C_AMBER}لم يتم العثور على حزم مطابقة لـ «{' '.join(terms)}».{C_RESET}")
+        return 0
+
+    matches = sorted(
+        seen.values(),
+        key=lambda row: (0 if needle in row[0].lower() else 1, 0 if row[3] else 1, row[0]),
+    )
+    print_header(f"نتائج البحث عن: {' '.join(terms)} ({len(matches)})")
+    for name, evr, summary, is_inst, repo_id in matches[:50]:
+        badge = f"{C_EMERALD}[مثبتة]{C_RESET} " if is_inst else ""
+        print(f"  {badge}{C_BOLD}{name}{C_RESET} {C_DIM}({evr} • {repo_id}){C_RESET}")
+        if summary:
+            print(f"    {summary}")
+    if len(matches) > 50:
+        print(f"\n{C_DIM}تم عرض أول 50 نتيجة من أصل {len(matches)}.{C_RESET}")
+    return 0
+
+
+def cmd_info(names: List[str]) -> int:
+    if not names:
+        print(f"{C_CORAL}الاستخدام: حزم معلومات <اسم_الحزمة>{C_RESET}", file=sys.stderr)
+        return 1
+
+    base = create_base(load_available=True)
+    query = libdnf5.rpm.PackageQuery(base)
+    query.filter_name(names)
+    pkgs = list(query)
+    if not pkgs:
+        print(f"{C_CORAL}الحزمة «{names[0]}» غير موجودة في النظام أو المستودعات.{C_RESET}", file=sys.stderr)
+        return 1
+
+    # Prefer installed package first, otherwise first available match
+    pkgs.sort(key=lambda p: (0 if p.is_installed() else 1, p.get_name()))
+    seen_keys = set()
+    for pkg in pkgs:
+        key = (pkg.get_name(), pkg.is_installed(), pkg.get_evr())
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
+        status = f"{C_EMERALD}مثبتة على النظام{C_RESET}" if pkg.is_installed() else f"{C_BLUE}متاحة للتثبيت{C_RESET}"
+        print_header(f"معلومات الحزمة: {pkg.get_name()}")
+        print(f"  {C_AMBER}الحالة:{C_RESET}      {status}")
+        print(f"  {C_AMBER}الإصدار:{C_RESET}     {pkg.get_evr()}")
+        print(f"  {C_AMBER}المعمارية:{C_RESET}   {pkg.get_arch()}")
+        print(f"  {C_AMBER}المستودع:{C_RESET}    {pkg.get_repo_id()}")
+        print(f"  {C_AMBER}الحجم:{C_RESET}       {fmt_size(pkg.get_install_size())}")
+        print(f"  {C_AMBER}الرخصة:{C_RESET}      {pkg.get_license()}")
+        if pkg.get_url():
+            print(f"  {C_AMBER}الموقع:{C_RESET}      {pkg.get_url()}")
+        print(f"  {C_AMBER}الملخص:{C_RESET}      {pkg.get_summary()}")
+        desc = (pkg.get_description() or "").strip()
+        if desc:
+            print(f"  {C_AMBER}الوصف:{C_RESET}\n    " + desc.replace("\n", "\n    "))
+        print()
+    return 0
+
+
+def cmd_list(patterns: List[str]) -> int:
+    base = create_base(load_available=False)
+    query = libdnf5.rpm.PackageQuery(base)
+    query.filter_installed()
+    if patterns:
+        query.filter_name(patterns, libdnf5.common.QueryCmp_GLOB)
+
+    rows = sorted({(p.get_name(), p.get_evr(), p.get_arch()) for p in query})
+    if not rows:
+        print(f"{C_AMBER}لا توجد حزم مثبتة مطابقة.{C_RESET}")
+        return 0
+
+    print_header(f"الحزم المثبتة ({len(rows)})")
+    for name, evr, arch in rows:
+        print(f"  {C_EMERALD}•{C_RESET} {C_BOLD}{name}{C_RESET} {C_DIM}{evr} ({arch}){C_RESET}")
+    return 0
+
+
+def cmd_repolist() -> int:
+    base = create_base(load_available=False)
+    repos = libdnf5.repo.RepoQuery(base)
+    repos.filter_enabled(True)
+    enabled = sorted(
+        [(r.get_id(), str(r.get_config().name or r.get_id())) for r in repos if r.get_id() != "@System"]
+    )
+    print_header(f"المستودعات المفعّلة ({len(enabled)})")
+    for rid, rname in enabled:
+        print(f"  {C_BLUE}{rid:<28}{C_RESET} {rname}")
+    return 0
+
+
+def cmd_check_upgrade(refresh: bool) -> int:
+    if refresh:
+        rc = run_dnf5(["makecache", "--refresh"], needs_root=True)
+        if rc != 0:
+            return rc
+
+    base = create_base(load_available=True)
+    goal = libdnf5.base.Goal(base)
+    goal.add_rpm_upgrade()
+    tx = goal.resolve()
+    items = [tp for tp in tx.get_transaction_packages() if tp.get_action() == libdnf5.transaction.TransactionItemAction_UPGRADE]
+    if not items:
+        print(f"{C_EMERALD}النظام محدّث بالكامل — لا توجد تحديثات متوفرة حالياً.{C_RESET}")
+        return 0
+
+    print_header(f"التحديثات المتوفرة ({len(items)})")
+    print_tx_preview(items)
+    print(f"\n{C_DIM}لتثبيت التحديثات اكتب: حزم تحديث{C_RESET}")
+    return 0
+
+
+def cmd_transaction(action: str, raw_args: List[str]) -> int:
+    auto_yes, refresh, pkgs = parse_flags(raw_args)
+
+    if action in {"install", "remove", "reinstall"} and not pkgs:
+        print(f"{C_CORAL}الرجاء تحديد اسم حزمة واحدة على الأقل.{C_RESET}", file=sys.stderr)
+        return 1
+
+    if refresh:
+        print(f"{C_BLUE}جارٍ تحديث بيانات المستودعات...{C_RESET}")
+        rc = run_dnf5(["makecache", "--refresh"], needs_root=True)
+        if rc != 0:
+            return rc
+
+    if action == "clean":
+        if not confirm_arabic("سيتم حذف الحزم غير المستخدمة وتنظيف الذاكرة المؤقتة، هل تريد المتابعة؟", auto_yes):
+            print(f"{C_AMBER}تم إلغاء التنظيف.{C_RESET}")
+            return 0
+        rc = run_dnf5(["autoremove", "-y"], needs_root=True)
+        if rc != 0:
+            return rc
+        return run_dnf5(["clean", "all"], needs_root=True)
+
+    base = create_base(load_available=True)
+    goal = libdnf5.base.Goal(base)
+
+    if action == "install":
+        for p in pkgs:
+            goal.add_rpm_install(p)
+    elif action == "upgrade":
+        if pkgs:
+            for p in pkgs:
+                goal.add_rpm_upgrade(p)
+        else:
+            goal.add_rpm_upgrade()
+    elif action == "remove":
+        for p in pkgs:
+            goal.add_rpm_remove(p)
+    elif action == "reinstall":
+        for p in pkgs:
+            goal.add_rpm_reinstall(p)
+    elif action == "autoremove":
+        return run_dnf5(["autoremove"] + (["-y"] if auto_yes else []), needs_root=True)
+
+    tx = goal.resolve()
+    problems = tx.get_problems()
+    if problems != libdnf5.base.GoalProblem_NO_PROBLEM:
+        print(f"{C_CORAL}تعذر حل التبعيات عبر المعاينة السريعة، يتم التحويل إلى dnf5:{C_RESET}", file=sys.stderr)
+        for line in tx.get_resolve_logs_as_strings():
+            print(f"  {C_DIM}{line}{C_RESET}", file=sys.stderr)
+        return run_dnf5([action] + pkgs + (["-y"] if auto_yes else []), needs_root=True)
+
+    items = tx.get_transaction_packages()
+    if not items:
+        if action == "upgrade":
+            print(f"{C_EMERALD}النظام محدّث بالكامل — لا شيء للتحديث.{C_RESET}")
+        elif action == "install":
+            print(f"{C_EMERALD}الحزم المطلوبة مثبتة بالفعل بأحدث إصدار.{C_RESET}")
+        else:
+            print(f"{C_AMBER}لا توجد تغييرات مطلوبة.{C_RESET}")
+        return 0
+
+    titles = {
+        "install": "معاينة التثبيت",
+        "upgrade": "معاينة التحديث",
+        "remove": "معاينة الإزالة",
+        "reinstall": "معاينة إعادة التثبيت",
+    }
+    print_header(titles.get(action, "معاينة العملية"))
+    print_tx_preview(items)
+
+    prompt_msg = "هل تريد المتابعة بتنفيذ هذه العملية؟"
+    if action == "remove":
+        prompt_msg = "تحذير: هل تريد تأكيد إزالة الحزم المذكورة؟"
+
+    if not confirm_arabic(prompt_msg, auto_yes):
+        print(f"{C_AMBER}تم إلغاء العملية.{C_RESET}")
+        return 0
+
+    return run_dnf5([action, "-y"] + pkgs, needs_root=True)
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    if not args:
+        print_help()
+        return 0
+
+    raw_cmd = args[0]
+    rest = args[1:]
+    cmd = COMMAND_ALIASES.get(raw_cmd)
+
+    if cmd is None:
+        # Unknown flag/subcommand: pass transparently to dnf5
+        print(f"{C_DIM}تشغيل الأمر عبر dnf5 مباشرة...{C_RESET}")
+        return run_dnf5(args, needs_root=False)
+
+    if cmd == "help":
+        print_help()
+        return 0
+    if cmd == "search":
+        _, _, clean = parse_flags(rest)
+        return cmd_search(clean)
+    if cmd == "info":
+        _, _, clean = parse_flags(rest)
+        return cmd_info(clean)
+    if cmd == "list":
+        _, _, clean = parse_flags(rest)
+        return cmd_list(clean)
+    if cmd == "repolist":
+        return cmd_repolist()
+    if cmd == "check-upgrade":
+        _, refresh, _ = parse_flags(rest)
+        return cmd_check_upgrade(refresh)
+    if cmd == "history":
+        print_header("سجل عمليات DNF5")
+        return run_dnf5(["history", "list"] + rest, needs_root=False)
+    if cmd in {"install", "upgrade", "remove", "reinstall", "autoremove", "clean"}:
+        return cmd_transaction(cmd, rest)
+
+    return run_dnf5(args, needs_root=False)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

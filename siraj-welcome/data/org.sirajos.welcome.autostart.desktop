@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Siraj Welcome Center
+Name[ar]=مركز ترحيب سراج
+Comment=First-run welcome and setup center for Siraj OS
+Comment[ar]=مركز الترحيب والإعداد الأولي لنظام سراج
+Exec=siraj-welcome --autostart
+Icon=siraj-logo-icon
+Categories=Qt;KDE;System;
+OnlyShowIn=KDE;
+NoDisplay=true
+X-KDE-autostart-phase=2
+X-KDE-autostart-condition=siraj-welcomerc:General:ShowOnStartup:true

@@ -1,6 +1,6 @@
 Name:           siraj-release
 Version:        1.0
-Release:        3%{?dist}
+Release:        4%{?dist}
 Summary:        Siraj Linux release, identity, and repository files
 License:        GPL-3.0-or-later
 URL:            https://github.com/Siraj-OS/siraj-packages
@@ -11,6 +11,7 @@ Requires:       siraj-branding
 Requires:       siraj-configs
 Requires:       siraj-prayertimeswidget
 Requires:       siraj-webapps
+Requires:       siraj-welcome
 
 %description
 Core release, identity, and YUM/DNF repository configuration files for
@@ -178,6 +179,9 @@ EOF
 %{_libexecdir}/siraj-apply-identity
 
 %changelog
+* Fri Dec 18 2026 Ayman <doctorit9> - 1.0-4
+- Require siraj-welcome (Siraj OS native Welcome Center)
+
 * Fri Dec 11 2026 Ayman <doctorit9> - 1.0-3
 - Require siraj-webapps (Qaf AI, Quran.com, Free Quran Education)
 

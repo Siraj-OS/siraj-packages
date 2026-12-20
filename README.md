@@ -18,6 +18,8 @@
   - ودجت مواقيت الصلاة والقرآن الكريم لواجهة KDE Plasma 6.
 - `siraj-webapps/` ([`siraj-webapps.spec`](siraj-webapps/siraj-webapps.spec)):
   - مشغّل تطبيقات الويب الخفيف عبر Waterfox (`siraj-webapp-common`) وتطبيقات: قاف AI (`siraj-webapp-qaf`)، القرآن الكريم (`siraj-webapp-quran`)، و Free Quran Education (`siraj-webapp-freequraneducation`).
+- `siraj-welcome/` ([`siraj-welcome.spec`](siraj-welcome/siraj-welcome.spec)):
+  - مركز ترحيب سراج (`Siraj Welcome Center`) المبني بـ C++/Qt6 وKirigami لإعداد اللغة والمنطقة ومواقيت الصلاة والمظهر واستكشاف التطبيقات عند أول تسجيل دخول.
 
 ## الرخصة
 

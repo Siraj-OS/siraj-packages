@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Siraj Welcome Center
+Name[ar]=مركز ترحيب سراج
+GenericName=Welcome Center
+GenericName[ar]=مركز الترحيب
+Comment=Set up language, prayer times, desktop appearance, and explore Siraj OS apps
+Comment[ar]=إعداد اللغة ومواقيت الصلاة ومظهر سطح المكتب واستكشاف تطبيقات سراج
+Exec=siraj-welcome
+Icon=siraj-logo-icon
+Categories=Qt;KDE;System;Documentation;
+Keywords=welcome;onboarding;siraj;prayer;setup;ترحيب;سراج;صلاة;إعداد;
+Keywords[ar]=ترحيب;سراج;إعداد;صلاة;تطبيقات;
+StartupNotify=true
+SingleMainWindow=true
+OnlyShowIn=KDE;

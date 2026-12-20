@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.sirajos.welcome</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Siraj Welcome Center</name>
+  <name xml:lang="ar">مركز ترحيب سراج</name>
+  <summary>First-run onboarding and setup center for Siraj OS 1.0 (Noor)</summary>
+  <summary xml:lang="ar">مركز الترحيب والإعداد الأولي لنظام سراج 1.0 (نور)</summary>
+  <description>
+    <p>Siraj Welcome Center guides new users through regional settings, Islamic prayer times widget setup, desktop personalization, and curated Siraj OS applications.</p>
+    <p xml:lang="ar">يساعد مركز ترحيب سراج المستخدمين الجدد على ضبط اللغة والمنطقة الزمنية ومواقيت الصلاة وتخصيص سطح المكتب والتعرف على تطبيقات النظام الأساسية.</p>
+  </description>
+  <launchable type="desktop-id">org.sirajos.welcome.desktop</launchable>
+  <url type="homepage">https://github.com/Siraj-OS</url>
+  <provides>
+    <binary>siraj-welcome</binary>
+  </provides>
+</component>
