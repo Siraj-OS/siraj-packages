@@ -74,6 +74,9 @@ struct CuratedAppInfo {
     QString desktopFilePath;
     QString fallbackCommand;
     QString discoverPackage;
+    QString coprRepo;
+    QStringList rpmPackages;
+    QString installCommand;
     bool installed = false;
 };
 
@@ -111,7 +114,13 @@ public:
     static bool writeFontPointSize(const QString &kdeGlobalsPath, int pointSize);
 
     static QStringList defaultDesktopDirs();
-    static QList<CuratedAppInfo> scanCuratedApps(const QStringList &desktopDirs, const QStringList &binDirs = {});
+    static QStringList defaultRpmPackagesToCheck();
+    static QStringList queryInstalledRpmPackages(const QStringList &packages);
+    static QString buildCoprInstallCommand(const QString &coprRepo, const QStringList &packages);
+    static QString coprInstallScript();
+    static QList<CuratedAppInfo> scanCuratedApps(const QStringList &desktopDirs,
+                                                 const QStringList &binDirs = {},
+                                                 const QStringList &installedRpmPackages = {});
 };
 
 } // namespace SirajWelcome

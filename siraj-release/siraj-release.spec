@@ -1,6 +1,6 @@
 Name:           siraj-release
 Version:        1.0
-Release:        5%{?dist}
+Release:        6%{?dist}
 Summary:        Siraj Linux release, identity, and repository files
 License:        GPL-3.0-or-later
 URL:            https://github.com/Siraj-OS/siraj-packages
@@ -160,6 +160,20 @@ enabled_metadata=1
 priority=90
 EOF
 
+cat << 'EOF' > %{buildroot}%{_sysconfdir}/yum.repos.d/desktop-ng.repo
+[desktop-ng]
+name=Copr repo for desktop-ng owned by morzilla
+baseurl=https://download.copr.fedorainfracloud.org/results/morzilla/desktop-ng/fedora-$releasever-$basearch/
+type=rpm-md
+skip_if_unavailable=True
+gpgcheck=1
+gpgkey=https://download.copr.fedorainfracloud.org/results/morzilla/desktop-ng/pubkey.gpg
+repo_gpgcheck=0
+enabled=1
+enabled_metadata=1
+priority=90
+EOF
+
 %post
 %{_libexecdir}/siraj-apply-identity || :
 
@@ -174,10 +188,14 @@ EOF
 %config(noreplace) %{_sysconfdir}/yum.repos.d/waterfox.repo
 %config(noreplace) %{_sysconfdir}/yum.repos.d/darkly.repo
 %config(noreplace) %{_sysconfdir}/yum.repos.d/zapzap.repo
+%config(noreplace) %{_sysconfdir}/yum.repos.d/desktop-ng.repo
 %{_datadir}/siraj-release/
 %{_libexecdir}/siraj-apply-identity
 
 %changelog
+* Mon Dec 21 2026 Ayman <doctorit9> - 1.0-6
+- Enable the Desktop NG COPR repository for optional desktop-ng packages.
+
 * Sun Dec 20 2026 Ayman <doctorit9> - 1.0-5
 - Keep the Welcome Center optional until its COPR RPM is available.
 

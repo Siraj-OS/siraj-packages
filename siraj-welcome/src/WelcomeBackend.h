@@ -59,6 +59,7 @@ class WelcomeBackend : public QObject {
     Q_PROPERTY(QString statusMessage READ statusMessage NOTIFY statusChanged)
     Q_PROPERTY(bool statusIsError READ statusIsError NOTIFY statusChanged)
     Q_PROPERTY(bool isBusy READ isBusy NOTIFY busyChanged)
+    Q_PROPERTY(QString installingAppId READ installingAppId NOTIFY installingAppIdChanged)
 
 public:
     explicit WelcomeBackend(const QString &devBrandingDir = QString(),
@@ -109,6 +110,7 @@ public:
     QString statusMessage() const { return m_statusMessage; }
     bool statusIsError() const { return m_statusIsError; }
     bool isBusy() const { return m_isBusy; }
+    QString installingAppId() const { return m_installingAppId; }
 
     Q_INVOKABLE void setUiLanguage(const QString &lang);
     Q_INVOKABLE void setCurrentStep(int step);
@@ -136,6 +138,7 @@ public:
     Q_INVOKABLE void setSelectedAppCategory(const QString &category);
     Q_INVOKABLE void refreshApps();
     Q_INVOKABLE void launchApp(const QString &appId);
+    Q_INVOKABLE void copyAppCommand(const QString &appId);
 
     Q_INVOKABLE void launchCalamares();
     Q_INVOKABLE void launchSystemSettings(const QString &kcmModule = QString());
@@ -157,6 +160,7 @@ Q_SIGNALS:
     void summaryChanged();
     void statusChanged();
     void busyChanged();
+    void installingAppIdChanged();
 
 private:
     QString trText(const QString &ar, const QString &en) const;
@@ -199,8 +203,10 @@ private:
     QString m_statusMessage;
     bool m_statusIsError = false;
     bool m_isBusy = false;
+    QString m_installingAppId;
     bool m_ephemeralState = false;
     QPointer<QProcess> m_tzProcess;
+    QPointer<QProcess> m_installProcess;
 };
 
 } // namespace SirajWelcome

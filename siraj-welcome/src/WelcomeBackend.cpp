@@ -1,5 +1,6 @@
 #include "WelcomeBackend.h"
 
+#include <QClipboard>
 #include <QCoreApplication>
 #include <QDBusConnection>
 #include <QDBusInterface>
@@ -9,6 +10,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocale>
@@ -282,7 +284,9 @@ QVariantList WelcomeBackend::curatedApps() const {
             {QStringLiteral("iconName"), app.iconName},
             {QStringLiteral("fallbackIcon"), app.fallbackIcon},
             {QStringLiteral("installed"), app.installed},
-            {QStringLiteral("canInstall"), !app.installed && !app.discoverPackage.isEmpty()},
+            {QStringLiteral("canInstall"), !app.installed && (!app.discoverPackage.isEmpty() || (!app.coprRepo.isEmpty() && !app.rpmPackages.isEmpty()))},
+            {QStringLiteral("isCoprSuite"), !app.coprRepo.isEmpty() && !app.rpmPackages.isEmpty()},
+            {QStringLiteral("installCommand"), app.installCommand},
         });
     }
     return out;
@@ -780,8 +784,26 @@ void WelcomeBackend::setSelectedAppCategory(const QString &category) {
 }
 
 void WelcomeBackend::refreshApps() {
-    m_curatedApps = SystemConfigHelper::scanCuratedApps(SystemConfigHelper::defaultDesktopDirs());
+    const QStringList installedRpms =
+        SystemConfigHelper::queryInstalledRpmPackages(SystemConfigHelper::defaultRpmPackagesToCheck());
+    m_curatedApps = SystemConfigHelper::scanCuratedApps(
+        SystemConfigHelper::defaultDesktopDirs(), {}, installedRpms);
     Q_EMIT curatedAppsChanged();
+}
+
+void WelcomeBackend::copyAppCommand(const QString &appId) {
+    for (const CuratedAppInfo &app : m_curatedApps) {
+        if (app.id != appId || app.installCommand.isEmpty()) {
+            continue;
+        }
+        if (QClipboard *clipboard = QGuiApplication::clipboard()) {
+            clipboard->setText(app.installCommand);
+            setStatus(trText(
+                QStringLiteral("تم نسخ أمر التثبيت إلى الحافظة."),
+                QStringLiteral("Install command copied to clipboard.")));
+        }
+        return;
+    }
 }
 
 void WelcomeBackend::launchApp(const QString &appId) {
@@ -800,6 +822,78 @@ void WelcomeBackend::launchApp(const QString &appId) {
                     QStringLiteral("Could not launch %1.").arg(app.nameEn)),
                     true);
             }
+            return;
+        }
+        if (!app.coprRepo.isEmpty() && !app.rpmPackages.isEmpty()) {
+            if (m_installProcess) {
+                return;
+            }
+            if (app.installCommand.isEmpty()) {
+                setStatus(trText(
+                    QStringLiteral("إعدادات مستودع الحزمة غير صالحة."),
+                    QStringLiteral("Invalid package repository configuration.")),
+                    true);
+                return;
+            }
+            if (QStandardPaths::findExecutable(QStringLiteral("pkexec")).isEmpty()) {
+                setStatus(trText(
+                    QStringLiteral("أداة pkexec غير متاحة. انسخ الأمر وشغّله في الطرفية."),
+                    QStringLiteral("pkexec is not available. Copy the command and run it in a terminal.")),
+                    true);
+                return;
+            }
+
+            m_isBusy = true;
+            m_installingAppId = app.id;
+            Q_EMIT busyChanged();
+            Q_EMIT installingAppIdChanged();
+            setStatus(trText(
+                QStringLiteral("جارٍ تثبيت %1 عبر DNF... أدخل كلمة المرور عند الطلب.").arg(app.nameAr),
+                QStringLiteral("Installing %1 via DNF... Enter your password if prompted.").arg(app.nameEn)));
+
+            const QString appNameAr = app.nameAr;
+            const QString appNameEn = app.nameEn;
+            m_installProcess = new QProcess(this);
+            connect(m_installProcess, &QProcess::finished, this, [this, appNameAr, appNameEn](int exitCode, QProcess::ExitStatus status) {
+                const QString errOut = m_installProcess
+                    ? QString::fromUtf8(m_installProcess->readAllStandardError()).trimmed()
+                    : QString();
+                if (m_installProcess) {
+                    m_installProcess->deleteLater();
+                    m_installProcess = nullptr;
+                }
+                m_isBusy = false;
+                m_installingAppId.clear();
+                Q_EMIT busyChanged();
+                Q_EMIT installingAppIdChanged();
+                refreshApps();
+
+                if (status == QProcess::NormalExit && exitCode == 0) {
+                    setStatus(trText(
+                        QStringLiteral("تم تثبيت %1 بنجاح. يمكنك اختيار المظهر من إعدادات النظام.").arg(appNameAr),
+                        QStringLiteral("%1 installed successfully. You can select the theme in System Settings.").arg(appNameEn)));
+                } else if (status == QProcess::NormalExit && (exitCode == 126 || exitCode == 127)) {
+                    setStatus(trText(
+                        QStringLiteral("تم إلغاء تثبيت %1.").arg(appNameAr),
+                        QStringLiteral("%1 installation was cancelled.").arg(appNameEn)));
+                } else {
+                    const QString shortErr = errOut.section(QLatin1Char('\n'), -2);
+                    setStatus(trText(
+                        QStringLiteral("تعذر تثبيت %1%2").arg(appNameAr, shortErr.isEmpty() ? QString() : QStringLiteral(": ") + shortErr),
+                        QStringLiteral("Failed to install %1%2").arg(appNameEn, shortErr.isEmpty() ? QString() : QStringLiteral(": ") + shortErr)),
+                        true);
+                }
+            });
+
+            QStringList args = {
+                QStringLiteral("/bin/sh"),
+                QStringLiteral("-c"),
+                SystemConfigHelper::coprInstallScript(),
+                QStringLiteral("_"),
+                app.coprRepo,
+            };
+            args.append(app.rpmPackages);
+            m_installProcess->start(QStringLiteral("pkexec"), args);
             return;
         }
         if (!app.discoverPackage.isEmpty() && !QStandardPaths::findExecutable(QStringLiteral("plasma-discover")).isEmpty()) {

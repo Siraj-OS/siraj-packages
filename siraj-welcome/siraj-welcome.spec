@@ -3,7 +3,7 @@
 
 Name:           siraj-welcome
 Version:        1.0.0
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        Siraj OS native Qt6/Kirigami post-install and Live ISO Welcome Center
 License:        GPL-3.0-or-later
 URL:            https://github.com/Siraj-OS/siraj-packages
@@ -65,5 +65,8 @@ curated Siraj application discovery, and Calamares launch in Live ISO mode.
 %{_datadir}/metainfo/org.sirajos.welcome.metainfo.xml
 
 %changelog
+* Mon Dec 21 2026 Ayman <doctorit9> - 1.0.0-2
+- Add optional Desktop NG COPR suite installer card (morzilla/desktop-ng)
+
 * Fri Dec 18 2026 Ayman <doctorit9> - 1.0.0-1
 - Initial Siraj Welcome Center (C++/Qt6/Kirigami) replacing plasma-welcome

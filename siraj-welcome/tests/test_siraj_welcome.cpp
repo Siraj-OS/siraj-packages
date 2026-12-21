@@ -181,15 +181,39 @@ private Q_SLOTS:
         fDesktop.write("[Desktop Entry]\nName=Siraj Terminal\nIcon=utilities-terminal\n");
         fDesktop.close();
 
-        const auto apps = SystemConfigHelper::scanCuratedApps({appsDir}, {tmp.path()});
+        const auto apps = SystemConfigHelper::scanCuratedApps(
+            {appsDir}, {tmp.path()}, {QStringLiteral("breeze-ng")});
         bool foundTerm = false;
+        bool foundDesktopNg = false;
         for (const auto &app : apps) {
             if (app.id == QStringLiteral("siraj-terminal")) {
                 foundTerm = true;
                 QVERIFY(app.installed);
             }
+            if (app.id == QStringLiteral("desktop-ng")) {
+                foundDesktopNg = true;
+                QVERIFY(!app.installed); // Only breeze-ng is installed, not the full suite
+                QCOMPARE(app.coprRepo, QStringLiteral("morzilla/desktop-ng"));
+                QCOMPARE(app.installCommand,
+                         QStringLiteral("sudo dnf copr enable morzilla/desktop-ng && sudo dnf install dolphin-ng breeze-ng kwin-ng dialog-ng ng-recent neoline-icons"));
+            }
         }
         QVERIFY(foundTerm);
+        QVERIFY(foundDesktopNg);
+
+        const auto fullSuiteApps = SystemConfigHelper::scanCuratedApps(
+            {appsDir}, {tmp.path()}, SystemConfigHelper::defaultRpmPackagesToCheck());
+        bool desktopNgInstalled = false;
+        for (const auto &app : fullSuiteApps) {
+            if (app.id == QStringLiteral("desktop-ng")) {
+                desktopNgInstalled = app.installed;
+            }
+        }
+        QVERIFY(desktopNgInstalled);
+        QVERIFY(SystemConfigHelper::buildCoprInstallCommand(
+                    QStringLiteral("bad;repo"), {QStringLiteral("breeze-ng")}).isEmpty());
+        QVERIFY(SystemConfigHelper::buildCoprInstallCommand(
+                    QStringLiteral("morzilla/desktop-ng"), {QStringLiteral("breeze-ng && id")}).isEmpty());
     }
 };
 
