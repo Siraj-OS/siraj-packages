@@ -87,6 +87,10 @@ struct CuratedAppInfo {
     QString discoverPackage;
     QString coprRepo;
     QStringList rpmPackages;
+    QString webAppId;
+    QString webAppUrl;
+    QString webAppCategories;
+    QString webAppIconResource;
     QString installCommand;
     bool installed = false;
 };
@@ -130,6 +134,13 @@ public:
     static QStringList queryInstalledRpmPackages(const QStringList &packages);
     static QString buildCoprInstallCommand(const QString &coprRepo, const QStringList &packages);
     static QString coprInstallScript();
+    static QString buildWebAppInstallCommand(const QString &webAppId,
+                                             const QString &url,
+                                             const QString &nameEn,
+                                             const QString &nameAr,
+                                             const QString &categories,
+                                             const QString &iconName);
+    static QString webAppInstallScript();
     static QList<CuratedAppInfo> scanCuratedApps(const QStringList &desktopDirs,
                                                  const QStringList &binDirs = {},
                                                  const QStringList &installedRpmPackages = {});

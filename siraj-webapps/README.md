@@ -9,3 +9,11 @@
    - `StartupWMClass=siraj-webapp-<app-id>`
 2. أضف قسم `%package <app-id>` و`%files <app-id>` داخل `siraj-webapps.spec` (يتطلب `Requires: siraj-webapp-common`).
 3. ارفع التعديل إلى `main` ليتم بناؤه تلقائياً في COPR (`doctorit9/siraj-os`)، وتصل التحديثات للمستخدمين عبر `dnf5 upgrade` و**KDE Discover**.
+
+## تثبيت موقع كتطبيق سطح مكتب مباشرة من الطرفية
+
+```sh
+siraj-webapp --install --id quran --url 'https://quran.com/ar' \
+  --name 'Quran.com' --name-ar 'القرآن الكريم' \
+  --categories 'Network;Education;' --icon siraj-webapp-quran
+```

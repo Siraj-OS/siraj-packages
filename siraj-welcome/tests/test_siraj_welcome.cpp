@@ -8,6 +8,8 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QProcess>
+#include <QProcessEnvironment>
 #include <QQmlApplicationEngine>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -244,6 +246,56 @@ private Q_SLOTS:
                     QStringLiteral("bad;repo"), {QStringLiteral("breeze-ng")}).isEmpty());
         QVERIFY(SystemConfigHelper::buildCoprInstallCommand(
                     QStringLiteral("morzilla/desktop-ng"), {QStringLiteral("breeze-ng && id")}).isEmpty());
+
+        bool foundQuranWebApp = false;
+        for (const auto &app : apps) {
+            if (app.id == QStringLiteral("siraj-webapp-quran")) {
+                foundQuranWebApp = true;
+                QVERIFY(app.discoverPackage.isEmpty());
+                QCOMPARE(app.webAppId, QStringLiteral("quran"));
+                QCOMPARE(app.webAppUrl, QStringLiteral("https://quran.com/ar"));
+                QVERIFY(app.installCommand.startsWith(QStringLiteral("siraj-webapp --install --id quran")));
+            }
+        }
+        QVERIFY(foundQuranWebApp);
+        QVERIFY(SystemConfigHelper::buildWebAppInstallCommand(
+                    QStringLiteral("../bad"), QStringLiteral("https://quran.com/ar"),
+                    QStringLiteral("Quran"), QString(), QString(), QString()).isEmpty());
+        QVERIFY(SystemConfigHelper::buildWebAppInstallCommand(
+                    QStringLiteral("quran"), QStringLiteral("javascript:alert(1)"),
+                    QStringLiteral("Quran"), QString(), QString(), QString()).isEmpty());
+
+        // End-to-end test of the standalone POSIX web app installer script in a temp XDG_DATA_HOME
+        const QString fakeDataHome = tmp.filePath(QStringLiteral("xdg-data"));
+        const QString fakeCacheHome = tmp.filePath(QStringLiteral("xdg-cache"));
+        QProcess proc;
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert(QStringLiteral("XDG_DATA_HOME"), fakeDataHome);
+        env.insert(QStringLiteral("XDG_CACHE_HOME"), fakeCacheHome);
+        proc.setProcessEnvironment(env);
+        proc.start(QStringLiteral("/bin/sh"), {
+            QStringLiteral("-c"),
+            SystemConfigHelper::webAppInstallScript(),
+            QStringLiteral("_"),
+            QStringLiteral("quran"),
+            QStringLiteral("Quran.com"),
+            QStringLiteral("القرآن الكريم"),
+            QStringLiteral("Read the Noble Quran"),
+            QStringLiteral("قراءة القرآن الكريم"),
+            QStringLiteral("https://quran.com/ar"),
+            QStringLiteral("Network;Education;"),
+            QStringLiteral("siraj-webapp-quran"),
+        });
+        QVERIFY(proc.waitForFinished(5000));
+        QCOMPARE(proc.exitCode(), 0);
+        const QString installedDesktop = QDir(fakeDataHome).filePath(QStringLiteral("applications/siraj-webapp-quran.desktop"));
+        QVERIFY(QFileInfo::exists(installedDesktop));
+        QFile fInstalled(installedDesktop);
+        QVERIFY(fInstalled.open(QIODevice::ReadOnly));
+        const QString content = QString::fromUtf8(fInstalled.readAll());
+        QVERIFY(content.contains(QStringLiteral("Name=Quran.com")));
+        QVERIFY(content.contains(QStringLiteral("https://quran.com/ar")));
+        QVERIFY(content.contains(QStringLiteral("StartupWMClass=siraj-webapp-quran")));
     }
 };
 

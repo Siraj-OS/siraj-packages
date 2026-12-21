@@ -34,8 +34,8 @@ Controls.ScrollView {
             Controls.Label {
                 Layout.fillWidth: true
                 text: rootWindow.tr(
-                    "افتح التطبيقات الموجودة، أو ثبّت التطبيقات الاختيارية من Discover عند الحاجة. التثبيت يحتاج إنترنت.",
-                    "Launch included apps or install optional applications from Discover when you need them. Installation needs internet access."
+                    "افتح التطبيقات المثبّتة، أو ثبّت تطبيقات الويب كتطبيقات سطح مكتب مستقلة، أو ثبّت التطبيقات الاختيارية من Discover.",
+                    "Launch included apps, install web apps as standalone desktop apps, or install optional applications from Discover."
                 )
                 font.pixelSize: 13
                 color: rootWindow.textSecondary
@@ -86,7 +86,7 @@ Controls.ScrollView {
                     readonly property bool hasCommand: appCard.modelData.installCommand.length > 0
                     readonly property bool isInstalling: welcomeBackend.installingAppId === appCard.modelData.id
                     Layout.fillWidth: true
-                    Layout.columnSpan: hasCommand ? appsGrid.columns : 1
+                    Layout.columnSpan: (hasCommand && !appCard.modelData.installed) ? appsGrid.columns : 1
                     Layout.preferredHeight: Math.max(114, appRowInner.implicitHeight + 24)
                     radius: 12
                     color: appHover.hovered ? rootWindow.cardAltBg : rootWindow.cardBg
@@ -213,15 +213,17 @@ Controls.ScrollView {
 
                                 Controls.Button {
                                     visible: appCard.modelData.installed || appCard.modelData.canInstall
-                                    enabled: !appCard.modelData.isCoprSuite || appCard.modelData.installed || !welcomeBackend.isBusy
-                                    highlighted: appCard.modelData.isCoprSuite && !appCard.modelData.installed
+                                    enabled: !(appCard.modelData.isCoprSuite || appCard.modelData.isWebApp) || appCard.modelData.installed || !welcomeBackend.isBusy
+                                    highlighted: (appCard.modelData.isCoprSuite || appCard.modelData.isWebApp) && !appCard.modelData.installed
                                     text: appCard.modelData.installed
                                         ? rootWindow.tr("فتح", "Launch")
                                         : (appCard.isInstalling
                                             ? rootWindow.tr("جارٍ التثبيت...", "Installing...")
-                                            : (appCard.modelData.isCoprSuite
-                                                ? rootWindow.tr("تثبيت الحزمة", "Install Suite")
-                                                : rootWindow.tr("تثبيت من Discover", "Install via Discover")))
+                                            : (appCard.modelData.isWebApp
+                                                ? rootWindow.tr("تثبيت كتطبيق", "Install Web App")
+                                                : (appCard.modelData.isCoprSuite
+                                                    ? rootWindow.tr("تثبيت الحزمة", "Install Suite")
+                                                    : rootWindow.tr("تثبيت من Discover", "Install via Discover"))))
                                     icon.name: appCard.modelData.installed ? "media-playback-start" : "system-software-install"
                                     onClicked: welcomeBackend.launchApp(appCard.modelData.id)
                                 }

@@ -2,7 +2,7 @@
 
 Name:           siraj-webapps
 Version:        1.0
-Release:        2%{?dist}
+Release:        3%{?dist}
 Summary:        Siraj Linux default web applications bundle
 License:        GPL-3.0-or-later
 URL:            https://github.com/Siraj-OS/siraj-packages
@@ -90,6 +90,9 @@ done
 %{_datadir}/icons/hicolor/256x256/apps/siraj-webapp-freequraneducation.png
 
 %changelog
+* Mon Dec 21 2026 Ayman <doctorit9> - 1.0-3
+- Add --install mode to siraj-webapp for creating standalone user desktop web apps
+
 * Fri Dec 11 2026 Ayman <doctorit9> - 1.0-2
 - Fix common subpackage name to siraj-webapp-common
 

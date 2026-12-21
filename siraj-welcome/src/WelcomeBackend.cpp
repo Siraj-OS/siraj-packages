@@ -315,8 +315,9 @@ QVariantList WelcomeBackend::curatedApps() const {
             {QStringLiteral("iconName"), app.iconName},
             {QStringLiteral("fallbackIcon"), app.fallbackIcon},
             {QStringLiteral("installed"), app.installed},
-            {QStringLiteral("canInstall"), !app.installed && (!app.discoverPackage.isEmpty() || (!app.coprRepo.isEmpty() && !app.rpmPackages.isEmpty()))},
+            {QStringLiteral("canInstall"), !app.installed && (!app.discoverPackage.isEmpty() || (!app.coprRepo.isEmpty() && !app.rpmPackages.isEmpty()) || (!app.webAppId.isEmpty() && !app.webAppUrl.isEmpty()))},
             {QStringLiteral("isCoprSuite"), !app.coprRepo.isEmpty() && !app.rpmPackages.isEmpty()},
+            {QStringLiteral("isWebApp"), !app.webAppId.isEmpty() && !app.webAppUrl.isEmpty()},
             {QStringLiteral("installCommand"), app.installCommand},
         });
     }
@@ -890,6 +891,111 @@ void WelcomeBackend::launchApp(const QString &appId) {
                     QStringLiteral("تعذر تشغيل %1.").arg(app.nameAr),
                     QStringLiteral("Could not launch %1.").arg(app.nameEn)),
                     true);
+            }
+            return;
+        }
+        if (!app.webAppId.isEmpty() && !app.webAppUrl.isEmpty()) {
+            if (m_installProcess) {
+                return;
+            }
+            if (app.installCommand.isEmpty()) {
+                setStatus(trText(
+                    QStringLiteral("إعدادات تطبيق الويب غير صالحة."),
+                    QStringLiteral("Invalid web app configuration.")),
+                    true);
+                return;
+            }
+
+            QString iconArg = app.id;
+            if (!app.webAppIconResource.isEmpty()) {
+                const QString dataHome = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+                const QString iconDir = QDir(dataHome).filePath(QStringLiteral("icons/hicolor/256x256/apps"));
+                QDir().mkpath(iconDir);
+                const QString iconDst = QDir(iconDir).filePath(QStringLiteral("siraj-webapp-%1.png").arg(app.webAppId));
+                if (QFile::exists(iconDst)) {
+                    QFile::remove(iconDst);
+                }
+                if (QFile::copy(app.webAppIconResource, iconDst)) {
+                    QFile::setPermissions(iconDst,
+                                          QFileDevice::ReadOwner | QFileDevice::WriteOwner |
+                                          QFileDevice::ReadGroup | QFileDevice::ReadOther);
+                    iconArg = iconDst;
+                }
+            }
+
+            m_isBusy = true;
+            m_installingAppId = app.id;
+            Q_EMIT busyChanged();
+            Q_EMIT installingAppIdChanged();
+            setStatus(trText(
+                QStringLiteral("جارٍ تثبيت %1 كتطبيق سطح مكتب...").arg(app.nameAr),
+                QStringLiteral("Installing %1 as a desktop web app...").arg(app.nameEn)));
+
+            const QString appNameAr = app.nameAr;
+            const QString appNameEn = app.nameEn;
+            m_installProcess = new QProcess(this);
+            connect(m_installProcess, &QProcess::finished, this, [this, appNameAr, appNameEn](int exitCode, QProcess::ExitStatus status) {
+                const QString errOut = m_installProcess
+                    ? QString::fromUtf8(m_installProcess->readAllStandardError()).trimmed()
+                    : QString();
+                if (m_installProcess) {
+                    m_installProcess->deleteLater();
+                    m_installProcess = nullptr;
+                }
+                m_isBusy = false;
+                m_installingAppId.clear();
+                Q_EMIT busyChanged();
+                Q_EMIT installingAppIdChanged();
+                refreshApps();
+
+                if (status == QProcess::NormalExit && exitCode == 0) {
+                    setStatus(trText(
+                        QStringLiteral("تم تثبيت %1 كتطبيق سطح مكتب بنجاح. ستجده الآن في قائمة التطبيقات.").arg(appNameAr),
+                        QStringLiteral("%1 installed as a desktop web app. It is now available in your app menu.").arg(appNameEn)));
+                } else {
+                    const QString shortErr = errOut.section(QLatin1Char('\n'), -2);
+                    setStatus(trText(
+                        QStringLiteral("تعذر تثبيت %1%2").arg(appNameAr, shortErr.isEmpty() ? QString() : QStringLiteral(": ") + shortErr),
+                        QStringLiteral("Failed to install %1%2").arg(appNameEn, shortErr.isEmpty() ? QString() : QStringLiteral(": ") + shortErr)),
+                        true);
+                }
+            });
+
+            const QString sirajWebAppBin = QStandardPaths::findExecutable(QStringLiteral("siraj-webapp"));
+            bool supportsInstallFlag = false;
+            if (!sirajWebAppBin.isEmpty()) {
+                QFile binFile(sirajWebAppBin);
+                if (binFile.open(QIODevice::ReadOnly)) {
+                    supportsInstallFlag = binFile.readAll().contains("--install");
+                }
+            }
+
+            if (supportsInstallFlag) {
+                m_installProcess->start(sirajWebAppBin, {
+                    QStringLiteral("--install"),
+                    QStringLiteral("--id"), app.webAppId,
+                    QStringLiteral("--url"), app.webAppUrl,
+                    QStringLiteral("--name"), app.nameEn,
+                    QStringLiteral("--name-ar"), app.nameAr,
+                    QStringLiteral("--comment"), app.descEn,
+                    QStringLiteral("--comment-ar"), app.descAr,
+                    QStringLiteral("--categories"), app.webAppCategories,
+                    QStringLiteral("--icon"), iconArg,
+                });
+            } else {
+                m_installProcess->start(QStringLiteral("/bin/sh"), {
+                    QStringLiteral("-c"),
+                    SystemConfigHelper::webAppInstallScript(),
+                    QStringLiteral("_"),
+                    app.webAppId,
+                    app.nameEn,
+                    app.nameAr,
+                    app.descEn,
+                    app.descAr,
+                    app.webAppUrl,
+                    app.webAppCategories,
+                    iconArg,
+                });
             }
             return;
         }

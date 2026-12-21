@@ -136,6 +136,30 @@ bool isValidRpmPackageName(const QString &pkg) {
     return re.match(pkg).hasMatch();
 }
 
+bool isValidWebAppId(const QString &id) {
+    static const QRegularExpression re(QStringLiteral("^[A-Za-z0-9._-]+$"));
+    return re.match(id).hasMatch();
+}
+
+bool isValidWebAppUrl(const QString &url) {
+    if (url.isEmpty()) {
+        return false;
+    }
+    static const QRegularExpression wsRe(QStringLiteral("[\\s\\x00-\\x1F\\x7F]"));
+    if (wsRe.match(url).hasMatch()) {
+        return false;
+    }
+    return url.startsWith(QStringLiteral("https://")) || url.startsWith(QStringLiteral("http://"));
+}
+
+QString shellQuoteSingle(const QString &value) {
+    QString clean = value;
+    clean.remove(QLatin1Char('\r'));
+    clean.remove(QLatin1Char('\n'));
+    clean.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
+    return QStringLiteral("'") + clean + QStringLiteral("'");
+}
+
 } // namespace
 
 QString SystemConfigHelper::defaultWelcomeConfigPath() {
@@ -805,6 +829,134 @@ QStringList SystemConfigHelper::defaultRpmPackagesToCheck() {
     };
 }
 
+QString SystemConfigHelper::buildWebAppInstallCommand(const QString &webAppId,
+                                                      const QString &url,
+                                                      const QString &nameEn,
+                                                      const QString &nameAr,
+                                                      const QString &categories,
+                                                      const QString &iconName) {
+    if (!isValidWebAppId(webAppId) || !isValidWebAppUrl(url)) {
+        return {};
+    }
+    QString cmd = QStringLiteral("siraj-webapp --install --id %1 --url %2")
+                      .arg(webAppId, shellQuoteSingle(url));
+    if (!nameEn.trimmed().isEmpty()) {
+        cmd += QStringLiteral(" --name %1").arg(shellQuoteSingle(nameEn.trimmed()));
+    }
+    if (!nameAr.trimmed().isEmpty()) {
+        cmd += QStringLiteral(" --name-ar %1").arg(shellQuoteSingle(nameAr.trimmed()));
+    }
+    if (!categories.trimmed().isEmpty()) {
+        cmd += QStringLiteral(" --categories %1").arg(shellQuoteSingle(categories.trimmed()));
+    }
+    if (!iconName.trimmed().isEmpty()) {
+        cmd += QStringLiteral(" --icon %1").arg(shellQuoteSingle(iconName.trimmed()));
+    }
+    return cmd;
+}
+
+QString SystemConfigHelper::webAppInstallScript() {
+    return QStringLiteral(
+        "set -eu\n"
+        "app_id=\"$1\"\n"
+        "app_name=\"$2\"\n"
+        "app_name_ar=\"$3\"\n"
+        "app_comment=\"$4\"\n"
+        "app_comment_ar=\"$5\"\n"
+        "app_url=\"$6\"\n"
+        "app_categories=\"$7\"\n"
+        "app_icon=\"$8\"\n"
+        "app_class=\"siraj-webapp-${app_id}\"\n"
+        "data_home=\"${XDG_DATA_HOME:-$HOME/.local/share}\"\n"
+        "apps_dir=\"${data_home}/applications\"\n"
+        "mkdir -p \"${apps_dir}\"\n"
+        "escape_exec() {\n"
+        "  printf '%s' \"$1\" | sed -e 's/%/%%/g' -e 's/\\\\/\\\\\\\\/g' -e 's/\"/\\\\\"/g' -e 's/\\$/\\\\$/g' -e 's/`/\\\\`/g'\n"
+        "}\n"
+        "write_gecko_profile() {\n"
+        "  profile_dir=\"${data_home}/siraj-webapps/${app_id}\"\n"
+        "  mkdir -p \"${profile_dir}/chrome\"\n"
+        "  if [ -f /usr/share/siraj-webapp/userChrome.css ]; then\n"
+        "    cp -f /usr/share/siraj-webapp/userChrome.css \"${profile_dir}/chrome/userChrome.css\"\n"
+        "  elif [ ! -f \"${profile_dir}/chrome/userChrome.css\" ]; then\n"
+        "    cat > \"${profile_dir}/chrome/userChrome.css\" << 'CSS_EOF'\n"
+        "#TabsToolbar, #nav-bar, #PersonalToolbar, #titlebar > #toolbar-menubar {\n"
+        "  visibility: collapse !important;\n"
+        "  min-height: 0 !important;\n"
+        "  max-height: 0 !important;\n"
+        "  overflow: hidden !important;\n"
+        "}\n"
+        "#navigator-toolbox { border-bottom: none !important; }\n"
+        "CSS_EOF\n"
+        "  fi\n"
+        "  if [ -f /usr/share/siraj-webapp/user.js ]; then\n"
+        "    cp -f /usr/share/siraj-webapp/user.js \"${profile_dir}/user.js\"\n"
+        "  elif [ ! -f \"${profile_dir}/user.js\" ]; then\n"
+        "    cat > \"${profile_dir}/user.js\" << 'JS_EOF'\n"
+        "user_pref(\"toolkit.legacyUserProfileCustomizations.stylesheets\", true);\n"
+        "user_pref(\"browser.tabs.inTitlebar\", 0);\n"
+        "user_pref(\"browser.shell.checkDefaultBrowser\", false);\n"
+        "user_pref(\"browser.startup.homepage_override.mstone\", \"ignore\");\n"
+        "user_pref(\"browser.sessionstore.resume_from_crash\", false);\n"
+        "user_pref(\"browser.tabs.warnOnClose\", false);\n"
+        "user_pref(\"trailhead.firstrun.didSeeAboutWelcome\", true);\n"
+        "user_pref(\"datareporting.policy.firstRunURL\", \"\");\n"
+        "JS_EOF\n"
+        "  fi\n"
+        "  printf '%s' \"${profile_dir}\"\n"
+        "}\n"
+        "exec_url=\"$(escape_exec \"${app_url}\")\"\n"
+        "if command -v siraj-webapp >/dev/null 2>&1; then\n"
+        "  exec_line=\"siraj-webapp --id ${app_id} --url \\\"${exec_url}\\\" --class ${app_class}\"\n"
+        "elif command -v waterfox >/dev/null 2>&1; then\n"
+        "  pdir=\"$(escape_exec \"$(write_gecko_profile)\")\"\n"
+        "  exec_line=\"waterfox --no-remote --new-instance --profile \\\"${pdir}\\\" --class ${app_class} --name ${app_class} -- \\\"${exec_url}\\\"\"\n"
+        "else\n"
+        "  chromium_bin=\"\"\n"
+        "  for b in chromium chromium-browser google-chrome brave-browser vivaldi microsoft-edge; do\n"
+        "    if command -v \"$b\" >/dev/null 2>&1; then chromium_bin=\"$b\"; break; fi\n"
+        "  done\n"
+        "  if [ -n \"${chromium_bin}\" ]; then\n"
+        "    exec_line=\"${chromium_bin} \\\"--app=${exec_url}\\\" --class=${app_class}\"\n"
+        "  elif command -v firefox >/dev/null 2>&1; then\n"
+        "    pdir=\"$(escape_exec \"$(write_gecko_profile)\")\"\n"
+        "    exec_line=\"firefox --no-remote --new-instance --profile \\\"${pdir}\\\" --class ${app_class} --name ${app_class} --new-window \\\"${exec_url}\\\"\"\n"
+        "  elif command -v xdg-open >/dev/null 2>&1; then\n"
+        "    exec_line=\"xdg-open \\\"${exec_url}\\\"\"\n"
+        "  else\n"
+        "    echo \"No supported browser found to install web app\" >&2\n"
+        "    exit 1\n"
+        "  fi\n"
+        "fi\n"
+        "desktop_file=\"${apps_dir}/siraj-webapp-${app_id}.desktop\"\n"
+        "tmp_file=\"$(mktemp \"${apps_dir}/.siraj-webapp-${app_id}.XXXXXX\")\"\n"
+        "trap 'rm -f \"${tmp_file}\"' EXIT\n"
+        "{\n"
+        "  printf '[Desktop Entry]\\n'\n"
+        "  printf 'Version=1.0\\n'\n"
+        "  printf 'Type=Application\\n'\n"
+        "  printf 'Name=%s\\n' \"$(printf '%s' \"${app_name}\" | tr -d '\\r\\n')\"\n"
+        "  [ -n \"${app_name_ar}\" ] && printf 'Name[ar]=%s\\n' \"$(printf '%s' \"${app_name_ar}\" | tr -d '\\r\\n')\"\n"
+        "  [ -n \"${app_comment}\" ] && printf 'Comment=%s\\n' \"$(printf '%s' \"${app_comment}\" | tr -d '\\r\\n')\"\n"
+        "  [ -n \"${app_comment_ar}\" ] && printf 'Comment[ar]=%s\\n' \"$(printf '%s' \"${app_comment_ar}\" | tr -d '\\r\\n')\"\n"
+        "  printf 'Exec=%s\\n' \"${exec_line}\"\n"
+        "  printf 'Icon=%s\\n' \"$(printf '%s' \"${app_icon}\" | tr -d '\\r\\n')\"\n"
+        "  printf 'Terminal=false\\n'\n"
+        "  printf 'Categories=%s\\n' \"$(printf '%s' \"${app_categories}\" | tr -d '\\r\\n')\"\n"
+        "  printf 'StartupNotify=true\\n'\n"
+        "  printf 'StartupWMClass=%s\\n' \"${app_class}\"\n"
+        "} > \"${tmp_file}\"\n"
+        "chmod 0644 \"${tmp_file}\"\n"
+        "mv -f \"${tmp_file}\" \"${desktop_file}\"\n"
+        "trap - EXIT\n"
+        "if command -v update-desktop-database >/dev/null 2>&1; then\n"
+        "  update-desktop-database \"${apps_dir}\" >/dev/null 2>&1 || true\n"
+        "fi\n"
+        "if command -v kbuildsycoca6 >/dev/null 2>&1; then\n"
+        "  kbuildsycoca6 --noincremental >/dev/null 2>&1 || true\n"
+        "fi\n");
+}
+
 QList<CuratedAppInfo> SystemConfigHelper::scanCuratedApps(const QStringList &desktopDirs,
                                                            const QStringList &binDirs,
                                                            const QStringList &installedRpmPackages) {
@@ -822,6 +974,10 @@ QList<CuratedAppInfo> SystemConfigHelper::scanCuratedApps(const QStringList &des
         const char *discoverPkg;
         const char *coprRepo;
         QStringList rpmPackages;
+        const char *webAppId;
+        const char *webAppUrl;
+        const char *webAppCategories;
+        const char *webAppIconResource;
     };
 
     const QList<AppDef> defs = {
@@ -832,7 +988,7 @@ QList<CuratedAppInfo> SystemConfigHelper::scanCuratedApps(const QStringList &des
             "GPU-accelerated KDE terminal with Fish shell, Arabic commands, and BiDi.",
             "utilities-terminal", "utilities-terminal",
             {QStringLiteral("org.sirajos.terminal.desktop")},
-            "siraj-terminal", "", "", {}
+            "siraj-terminal", "", "", {}, "", "", "", ""
         },
         {
             "waterfox", "productivity",
@@ -841,7 +997,7 @@ QList<CuratedAppInfo> SystemConfigHelper::scanCuratedApps(const QStringList &des
             "Default browser pre-configured with uBlock Origin, SponsorBlock, HaramBlur, and Quran Tab.",
             "waterfox", "internet-web-browser",
             {QStringLiteral("waterfox.desktop")},
-            "waterfox", "", "", {}
+            "waterfox", "", "", {}, "", "", "", ""
         },
         {
             "kwi", "productivity",
@@ -850,7 +1006,7 @@ QList<CuratedAppInfo> SystemConfigHelper::scanCuratedApps(const QStringList &des
             "Optional KDE terminal powered by Kitty.",
             "org.kde.kwi", "utilities-terminal",
             {QStringLiteral("org.kde.kwi.desktop")},
-            "kwi", "org.kde.kwi", "", {}
+            "kwi", "org.kde.kwi", "", {}, "", "", "", ""
         },
         {
             "telegram", "productivity",
@@ -859,7 +1015,7 @@ QList<CuratedAppInfo> SystemConfigHelper::scanCuratedApps(const QStringList &des
             "Telegram messaging app for the desktop.",
             "org.telegram.desktop", "internet-chat",
             {QStringLiteral("org.telegram.desktop.desktop")},
-            "telegram-desktop", "org.telegram.desktop", "", {}
+            "telegram-desktop", "org.telegram.desktop", "", {}, "", "", "", ""
         },
         {
             "altaqwaa", "islamic",
@@ -868,16 +1024,18 @@ QList<CuratedAppInfo> SystemConfigHelper::scanCuratedApps(const QStringList &des
             "Offline desktop companion for prayer times, Noble Quran, and Adhkar.",
             "org.altaqwaa.Altaqwaa", "qrc:/org/sirajos/welcome/assets/mosque.svg",
             {QStringLiteral("org.altaqwaa.Altaqwaa.desktop")},
-            "", "org.altaqwaa.Altaqwaa", "", {}
+            "", "org.altaqwaa.Altaqwaa", "", {}, "", "", "", ""
         },
         {
             "siraj-webapp-quran", "islamic",
-            "القرآن الكريم", "Quran.com App",
+            "القرآن الكريم", "Quran.com",
             "قراءة وتلاوة وتدبر القرآن الكريم كتطبيق ويب مستقل في نافذة هادئة.",
             "Read, listen, and study the Noble Quran in a distraction-free desktop window.",
             "siraj-webapp-quran", "qrc:/org/sirajos/welcome/assets/siraj-webapp-quran.png",
             {QStringLiteral("siraj-webapp-quran.desktop")},
-            "", "siraj-webapp-quran", "", {}
+            "", "", "", {},
+            "quran", "https://quran.com/ar", "Network;Education;",
+            ":/org/sirajos/welcome/assets/siraj-webapp-quran.png"
         },
         {
             "siraj-webapp-qaf", "islamic",
@@ -886,7 +1044,9 @@ QList<CuratedAppInfo> SystemConfigHelper::scanCuratedApps(const QStringList &des
             "Islamic research assistant grounded in authentic Islamic books.",
             "siraj-webapp-qaf", "qrc:/org/sirajos/welcome/assets/siraj-webapp-qaf.png",
             {QStringLiteral("siraj-webapp-qaf.desktop")},
-            "", "siraj-webapp-qaf", "", {}
+            "", "", "", {},
+            "qaf", "https://qaf.ai/", "Network;Education;",
+            ":/org/sirajos/welcome/assets/siraj-webapp-qaf.png"
         },
         {
             "siraj-webapp-freequraneducation", "islamic",
@@ -895,7 +1055,9 @@ QList<CuratedAppInfo> SystemConfigHelper::scanCuratedApps(const QStringList &des
             "Visual Quran education and tafsir lessons in an isolated web app window.",
             "siraj-webapp-freequraneducation", "qrc:/org/sirajos/welcome/assets/siraj-webapp-freequraneducation.png",
             {QStringLiteral("siraj-webapp-freequraneducation.desktop")},
-            "", "siraj-webapp-freequraneducation", "", {}
+            "", "", "", {},
+            "freequraneducation", "https://www.youtube.com/@FreeQuranEducation/videos", "Network;AudioVideo;Education;",
+            ":/org/sirajos/welcome/assets/siraj-webapp-freequraneducation.png"
         },
         {
             "vscodium", "productivity",
@@ -904,7 +1066,7 @@ QList<CuratedAppInfo> SystemConfigHelper::scanCuratedApps(const QStringList &des
             "Open-source code editor available to install from Discover.",
             "vscodium", "accessories-text-editor",
             {QStringLiteral("com.vscodium.codium.desktop"), QStringLiteral("codium.desktop"), QStringLiteral("com.visualstudio.CodeOSS.desktop")},
-            "codium", "com.vscodium.codium", "", {}
+            "codium", "com.vscodium.codium", "", {}, "", "", "", ""
         },
         {
             "libreoffice", "productivity",
@@ -913,7 +1075,7 @@ QList<CuratedAppInfo> SystemConfigHelper::scanCuratedApps(const QStringList &des
             "Full office suite for documents, spreadsheets, and slides with Arabic language pack.",
             "libreoffice-writer", "x-office-document",
             {QStringLiteral("org.libreoffice.LibreOffice.desktop"), QStringLiteral("libreoffice-writer.desktop")},
-            "libreoffice", "org.libreoffice.LibreOffice", "", {}
+            "libreoffice", "org.libreoffice.LibreOffice", "", {}, "", "", "", ""
         },
         {
             "drion", "compat",
@@ -922,7 +1084,7 @@ QList<CuratedAppInfo> SystemConfigHelper::scanCuratedApps(const QStringList &des
             "Run and manage Android applications cleanly on your Siraj desktop.",
             "io.actinis.drion.launcher", "smartphone",
             {QStringLiteral("io.actinis.drion.launcher.desktop")},
-            "", "io.actinis.drion.launcher", "", {}
+            "", "io.actinis.drion.launcher", "", {}, "", "", "", ""
         },
         {
             "artcraft", "compat",
@@ -931,7 +1093,7 @@ QList<CuratedAppInfo> SystemConfigHelper::scanCuratedApps(const QStringList &des
             "Optional launcher for ArtCraft tools.",
             "ai.storyteller.artcraft-launcher", "applications-graphics",
             {QStringLiteral("ai.storyteller.artcraft-launcher.desktop")},
-            "", "ai.storyteller.artcraft-launcher", "", {}
+            "", "ai.storyteller.artcraft-launcher", "", {}, "", "", "", ""
         },
         {
             "bottles", "compat",
@@ -940,7 +1102,7 @@ QList<CuratedAppInfo> SystemConfigHelper::scanCuratedApps(const QStringList &des
             "Run Windows applications in clean prefixes powered by Wine and DXVK.",
             "com.usebottles.bottles", "application-x-ms-dos-executable",
             {QStringLiteral("com.usebottles.bottles.desktop")},
-            "", "com.usebottles.bottles", "", {}
+            "", "com.usebottles.bottles", "", {}, "", "", "", ""
         },
         {
             "haruna", "productivity",
@@ -949,7 +1111,7 @@ QList<CuratedAppInfo> SystemConfigHelper::scanCuratedApps(const QStringList &des
             "Fast Qt/KDE video and media player built on mpv.",
             "haruna", "multimedia-video-player",
             {QStringLiteral("org.kde.haruna.desktop")},
-            "haruna", "org.kde.haruna", "", {}
+            "haruna", "org.kde.haruna", "", {}, "", "", "", ""
         },
         {
             "parabolic", "productivity",
@@ -958,7 +1120,7 @@ QList<CuratedAppInfo> SystemConfigHelper::scanCuratedApps(const QStringList &des
             "Simple media downloader for saving offline audio and video.",
             "org.nickvision.tubeconverter", "folder-download",
             {QStringLiteral("org.nickvision.tubeconverter.desktop")},
-            "", "org.nickvision.tubeconverter", "", {}
+            "", "org.nickvision.tubeconverter", "", {}, "", "", "", ""
         },
         {
             "zapzap", "productivity",
@@ -967,7 +1129,7 @@ QList<CuratedAppInfo> SystemConfigHelper::scanCuratedApps(const QStringList &des
             "Native-feeling WhatsApp desktop client integrated with KDE notifications.",
             "com.rtosta.zapzap", "internet-chat",
             {QStringLiteral("com.rtosta.zapzap.desktop")},
-            "zapzap", "com.rtosta.zapzap", "", {}
+            "zapzap", "com.rtosta.zapzap", "", {}, "", "", "", ""
         },
         {
             "desktop-ng", "productivity",
@@ -976,7 +1138,8 @@ QList<CuratedAppInfo> SystemConfigHelper::scanCuratedApps(const QStringList &des
             "Includes dolphin-ng, breeze-ng, kwin-ng, dialog-ng, ng-recent, and neoline-icons from morzilla/desktop-ng. Choose Breeze NG looks in the Appearance step.",
             "preferences-desktop-theme-global", "preferences-desktop-theme-global",
             {QStringLiteral("dolphin-ng.desktop"), QStringLiteral("desktop-ng-setup.desktop")},
-            "dolphin-ng", "", "morzilla/desktop-ng", defaultRpmPackagesToCheck()
+            "dolphin-ng", "", "morzilla/desktop-ng", defaultRpmPackagesToCheck(),
+            "", "", "", ""
         },
     };
 
@@ -987,6 +1150,11 @@ QList<CuratedAppInfo> SystemConfigHelper::scanCuratedApps(const QStringList &des
         const QString desktopPath = resolveDesktopFile(d.desktopIds, desktopDirs, &parsedIcon);
         const QString fallbackCmd = QString::fromUtf8(d.fallbackCmd);
         const QString coprRepo = QString::fromUtf8(d.coprRepo);
+        const QString webAppId = QString::fromUtf8(d.webAppId);
+        const QString webAppUrl = QString::fromUtf8(d.webAppUrl);
+        const QString webAppCategories = QString::fromUtf8(d.webAppCategories);
+        const QString webAppIconResource = QString::fromUtf8(d.webAppIconResource);
+        const QString baseIconName = QString::fromUtf8(d.iconName);
         bool isInstalled = false;
         if (!d.rpmPackages.isEmpty()) {
             isInstalled = std::all_of(d.rpmPackages.begin(), d.rpmPackages.end(),
@@ -1003,14 +1171,23 @@ QList<CuratedAppInfo> SystemConfigHelper::scanCuratedApps(const QStringList &des
         info.descAr = QString::fromUtf8(d.descAr);
         info.descEn = QString::fromUtf8(d.descEn);
         info.iconName = desktopPath.isEmpty() ? QString::fromUtf8(d.fallbackIcon)
-                                              : (parsedIcon.isEmpty() ? QString::fromUtf8(d.iconName) : parsedIcon);
+                                              : (parsedIcon.isEmpty() ? baseIconName : parsedIcon);
         info.fallbackIcon = QString::fromUtf8(d.fallbackIcon);
         info.desktopFilePath = desktopPath;
         info.fallbackCommand = fallbackCmd;
         info.discoverPackage = QString::fromUtf8(d.discoverPkg);
         info.coprRepo = coprRepo;
         info.rpmPackages = d.rpmPackages;
-        info.installCommand = buildCoprInstallCommand(coprRepo, d.rpmPackages);
+        info.webAppId = webAppId;
+        info.webAppUrl = webAppUrl;
+        info.webAppCategories = webAppCategories;
+        info.webAppIconResource = webAppIconResource;
+        if (!coprRepo.isEmpty() && !d.rpmPackages.isEmpty()) {
+            info.installCommand = buildCoprInstallCommand(coprRepo, d.rpmPackages);
+        } else if (!webAppId.isEmpty() && !webAppUrl.isEmpty()) {
+            info.installCommand = buildWebAppInstallCommand(
+                webAppId, webAppUrl, info.nameEn, info.nameAr, webAppCategories, baseIconName);
+        }
         info.installed = isInstalled;
         out.append(info);
     }
@@ -1025,6 +1202,30 @@ bool isValidCoprRepo(const QString &repo) {
 bool isValidRpmPackageName(const QString &pkg) {
     static const QRegularExpression re(QStringLiteral("^[A-Za-z0-9._+-]+$"));
     return re.match(pkg).hasMatch();
+}
+
+bool isValidWebAppId(const QString &id) {
+    static const QRegularExpression re(QStringLiteral("^[A-Za-z0-9._-]+$"));
+    return re.match(id).hasMatch();
+}
+
+bool isValidWebAppUrl(const QString &url) {
+    if (url.isEmpty()) {
+        return false;
+    }
+    static const QRegularExpression wsRe(QStringLiteral("[\\s\\x00-\\x1F\\x7F]"));
+    if (wsRe.match(url).hasMatch()) {
+        return false;
+    }
+    return url.startsWith(QStringLiteral("https://")) || url.startsWith(QStringLiteral("http://"));
+}
+
+QString shellQuoteSingle(const QString &value) {
+    QString clean = value;
+    clean.remove(QLatin1Char('\r'));
+    clean.remove(QLatin1Char('\n'));
+    clean.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
+    return QStringLiteral("'") + clean + QStringLiteral("'");
 }
 
 } // namespace SirajWelcome
