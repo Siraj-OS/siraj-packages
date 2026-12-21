@@ -150,6 +150,36 @@ private Q_SLOTS:
         QCOMPARE(st.colorScheme, QStringLiteral("SirajZumurrud"));
         QCOMPARE(st.fontFamily, QStringLiteral("IBM Plex Sans"));
         QCOMPARE(st.fontPointSize, 12);
+
+        const QString lafDir = tmp.filePath(QStringLiteral("look-and-feel"));
+        const QString breezeSoftDir = QDir(lafDir).filePath(QStringLiteral("org.morzilla.breezeng.soft"));
+        const QString zumurrudDir = QDir(lafDir).filePath(QStringLiteral("Zumurrud"));
+        QDir().mkpath(breezeSoftDir);
+        QDir().mkpath(zumurrudDir);
+        QFile fSoft(QDir(breezeSoftDir).filePath(QStringLiteral("metadata.json")));
+        QVERIFY(fSoft.open(QIODevice::WriteOnly));
+        fSoft.write("{}\n");
+        fSoft.close();
+        QFile fZum(QDir(zumurrudDir).filePath(QStringLiteral("metadata.json")));
+        QVERIFY(fZum.open(QIODevice::WriteOnly));
+        fZum.write("{}\n");
+        fZum.close();
+
+        const auto lafs = SystemConfigHelper::scanLookAndFeels({lafDir});
+        QCOMPARE(lafs.size(), 2);
+        QCOMPARE(lafs.at(0).id, QStringLiteral("Zumurrud"));
+        QCOMPARE(lafs.at(1).id, QStringLiteral("org.morzilla.breezeng.soft"));
+        QCOMPARE(lafs.at(1).colorSchemeId, QStringLiteral("BreezeNG"));
+
+        const QString schemesDir = tmp.filePath(QStringLiteral("color-schemes"));
+        QDir().mkpath(schemesDir);
+        QFile fScheme(QDir(schemesDir).filePath(QStringLiteral("BreezeNG.colors")));
+        QVERIFY(fScheme.open(QIODevice::WriteOnly));
+        fScheme.write("[General]\nName=Breeze NG\n[Colors:Window]\nBackgroundNormal=32,35,40\n");
+        fScheme.close();
+        const auto schemes = SystemConfigHelper::scanColorSchemes({schemesDir});
+        QCOMPARE(schemes.size(), 1);
+        QCOMPARE(schemes.at(0).id, QStringLiteral("BreezeNG"));
     }
 
     void testLiveSessionAndAppScan() {

@@ -107,6 +107,13 @@ WelcomeBackend::WelcomeBackend(const QString &devBrandingDir,
 
     loadAppearanceCatalog(devBrandingDir);
     const AppearanceState appState = SystemConfigHelper::readAppearanceState(m_kdeGlobalsPath);
+    m_selectedLookAndFeel = appState.lookAndFeel;
+    const bool lafAvailable = std::any_of(
+        m_lookAndFeels.begin(), m_lookAndFeels.end(),
+        [this](const LookAndFeelInfo &info) { return info.id == m_selectedLookAndFeel; });
+    if (!lafAvailable && !m_lookAndFeels.isEmpty()) {
+        m_selectedLookAndFeel = m_lookAndFeels.first().id;
+    }
     m_selectedColorScheme = appState.colorScheme;
     if (m_selectedColorScheme.isEmpty() && !m_colorSchemes.isEmpty()) {
         m_selectedColorScheme = m_colorSchemes.first().id;
@@ -172,17 +179,24 @@ void WelcomeBackend::loadTimezones() {
 }
 
 void WelcomeBackend::loadAppearanceCatalog(const QString &devBrandingDir) {
+    QStringList lafDirs;
     QStringList schemeDirs;
     const QStringList dataLocs = QStandardPaths::standardLocations(QStandardPaths::GenericDataLocation);
     for (const QString &loc : dataLocs) {
+        lafDirs.append(QDir(loc).filePath(QStringLiteral("plasma/look-and-feel")));
         schemeDirs.append(QDir(loc).filePath(QStringLiteral("color-schemes")));
     }
     if (!devBrandingDir.isEmpty()) {
+        const QString devThemesRoot = QDir(devBrandingDir).filePath(QStringLiteral("themes"));
+        if (QDir(devThemesRoot).exists()) {
+            lafDirs.prepend(devThemesRoot);
+        }
         const QString devThemeDir = QDir(devBrandingDir).filePath(QStringLiteral("themes/Zumurrud"));
         if (QDir(devThemeDir).exists()) {
             schemeDirs.prepend(devThemeDir);
         }
     }
+    m_lookAndFeels = SystemConfigHelper::scanLookAndFeels(lafDirs);
     m_colorSchemes = SystemConfigHelper::scanColorSchemes(schemeDirs);
 
     QStringList wallpaperDirs = {
@@ -235,6 +249,23 @@ bool WelcomeBackend::startDetachedDesktopOrCommand(const QString &desktopPath,
         return QProcess::startDetached(fallbackCmd, args);
     }
     return false;
+}
+
+QVariantList WelcomeBackend::lookAndFeels() const {
+    QVariantList out;
+    for (const LookAndFeelInfo &l : m_lookAndFeels) {
+        out.append(QVariantMap{
+            {QStringLiteral("id"), l.id},
+            {QStringLiteral("nameAr"), l.nameAr},
+            {QStringLiteral("nameEn"), l.nameEn},
+            {QStringLiteral("descAr"), l.descAr},
+            {QStringLiteral("descEn"), l.descEn},
+            {QStringLiteral("colorSchemeId"), l.colorSchemeId},
+            {QStringLiteral("iconTheme"), l.iconTheme},
+            {QStringLiteral("isDark"), l.isDark},
+        });
+    }
+    return out;
 }
 
 QVariantList WelcomeBackend::colorSchemes() const {
@@ -318,6 +349,14 @@ QVariantList WelcomeBackend::summaryItems() const {
         prayerVal = trText(QStringLiteral("غير مضبوط بعد"), QStringLiteral("Not configured yet"));
     }
 
+    QString lafLabel = m_selectedLookAndFeel;
+    for (const LookAndFeelInfo &l : m_lookAndFeels) {
+        if (l.id == m_selectedLookAndFeel) {
+            lafLabel = isArabic() ? l.nameAr : l.nameEn;
+            break;
+        }
+    }
+
     QString schemeLabel = m_selectedColorScheme;
     for (const ColorSchemeInfo &c : m_colorSchemes) {
         if (c.id == m_selectedColorScheme) {
@@ -367,7 +406,9 @@ QVariantList WelcomeBackend::summaryItems() const {
             {QStringLiteral("icon"), QStringLiteral("preferences-desktop-theme-global")},
             {QStringLiteral("labelAr"), QStringLiteral("المظهر والخط")},
             {QStringLiteral("labelEn"), QStringLiteral("Theme & Text")},
-            {QStringLiteral("value"), QStringLiteral("%1 • %2 • %3 pt").arg(schemeLabel, wallLabel).arg(m_selectedFontSize)},
+            {QStringLiteral("value"), lafLabel.isEmpty()
+                ? QStringLiteral("%1 • %2 • %3 pt").arg(schemeLabel, wallLabel).arg(m_selectedFontSize)
+                : QStringLiteral("%1 • %2 • %3 • %4 pt").arg(lafLabel, schemeLabel, wallLabel).arg(m_selectedFontSize)},
             {QStringLiteral("applied"), m_state.appearanceApplied},
         },
     };
@@ -691,6 +732,26 @@ void WelcomeBackend::applyPrayerSettings() {
     }
 }
 
+void WelcomeBackend::selectLookAndFeel(const QString &lookAndFeelId) {
+    if (m_selectedLookAndFeel == lookAndFeelId) {
+        return;
+    }
+    for (const LookAndFeelInfo &info : m_lookAndFeels) {
+        if (info.id == lookAndFeelId) {
+            m_selectedLookAndFeel = info.id;
+            const bool schemeExists = std::any_of(
+                m_colorSchemes.begin(), m_colorSchemes.end(),
+                [&info](const ColorSchemeInfo &c) { return c.id == info.colorSchemeId; });
+            if (schemeExists) {
+                m_selectedColorScheme = info.colorSchemeId;
+            }
+            Q_EMIT appearanceChanged();
+            Q_EMIT summaryChanged();
+            return;
+        }
+    }
+}
+
 void WelcomeBackend::selectColorScheme(const QString &schemeId) {
     if (m_selectedColorScheme == schemeId) {
         return;
@@ -721,6 +782,14 @@ void WelcomeBackend::selectFontSize(int pointSize) {
 
 void WelcomeBackend::applyAppearanceSettings() {
     bool anyApplied = false;
+
+    if (!m_selectedLookAndFeel.isEmpty()) {
+        if (!QStandardPaths::findExecutable(QStringLiteral("plasma-apply-lookandfeel")).isEmpty()) {
+            const int rc = QProcess::execute(QStringLiteral("plasma-apply-lookandfeel"),
+                                             {QStringLiteral("-a"), m_selectedLookAndFeel});
+            anyApplied = (rc == 0) || anyApplied;
+        }
+    }
 
     if (!m_selectedColorScheme.isEmpty()) {
         if (!QStandardPaths::findExecutable(QStringLiteral("plasma-apply-colorscheme")).isEmpty()) {
@@ -764,8 +833,8 @@ void WelcomeBackend::applyAppearanceSettings() {
         persistState();
         Q_EMIT summaryChanged();
         setStatus(trText(
-            QStringLiteral("تم تطبيق نظام الألوان والخلفية وحجم الخط المختار."),
-            QStringLiteral("Applied selected color scheme, wallpaper, and text size.")));
+            QStringLiteral("تم تطبيق نمط سطح المكتب ونظام الألوان والخلفية وحجم الخط المختار."),
+            QStringLiteral("Applied selected desktop style, color scheme, wallpaper, and text size.")));
     } else {
         setStatus(trText(
             QStringLiteral("تعذر تطبيق بعض إعدادات المظهر في هذه الجلسة."),

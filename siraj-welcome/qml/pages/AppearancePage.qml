@@ -55,8 +55,8 @@ Controls.ScrollView {
                 Controls.Label {
                     Layout.fillWidth: true
                     text: rootWindow.tr(
-                        "عايِن نظام الألوان والخلفية وحجم النص أدناه ثم اضغط «تطبيق المظهر» لاعتماد اختياراتك.",
-                        "Preview your color scheme, wallpaper, and text scale live below before clicking Apply."
+                        "اختر نمط سطح المكتب (زمرد سراج أو Breeze NG) ونظام الألوان والخلفية وحجم النص ثم اضغط «تطبيق المظهر».",
+                        "Choose a desktop style (Siraj Zumurrud or Breeze NG), color scheme, wallpaper, and text scale before clicking Apply."
                     )
                     font.pixelSize: 13
                     color: rootWindow.textSecondary
@@ -232,6 +232,108 @@ Controls.ScrollView {
                         font.pixelSize: 11
                         font.family: "JetBrainsMono Nerd Font"
                         color: page.selectedSchemeObj.textHex
+                    }
+                }
+            }
+        }
+
+        // Global Desktop Style (Zumurrud / Breeze NG)
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            visible: welcomeBackend.lookAndFeels.length > 0
+
+            Controls.Label {
+                Layout.fillWidth: true
+                text: rootWindow.tr("نمط سطح المكتب (Global Theme)", "Desktop Style (Global Theme)")
+                font.pixelSize: 15
+                font.bold: true
+                color: rootWindow.textPrimary
+                horizontalAlignment: rootWindow.isArabic ? Text.AlignRight : Text.AlignLeft
+            }
+
+            GridLayout {
+                Layout.fillWidth: true
+                columns: width > 560 ? 3 : 2
+                columnSpacing: 10
+                rowSpacing: 10
+
+                Repeater {
+                    model: welcomeBackend.lookAndFeels
+
+                    delegate: Rectangle {
+                        id: lafCard
+                        required property var modelData
+                        readonly property bool selected: welcomeBackend.selectedLookAndFeel === modelData.id
+
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: Math.max(72, lafColInner.implicitHeight + 20)
+                        radius: 10
+                        color: selected
+                            ? Qt.rgba(rootWindow.emerald.r, rootWindow.emerald.g, rootWindow.emerald.b, 0.14)
+                            : (lafHover.hovered ? rootWindow.cardAltBg : rootWindow.cardBg)
+                        border.width: selected ? 1.5 : 1
+                        border.color: selected ? rootWindow.emerald : rootWindow.cardBorder
+
+                        HoverHandler { id: lafHover }
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: welcomeBackend.selectLookAndFeel(lafCard.modelData.id)
+                        }
+
+                        ColumnLayout {
+                            id: lafColInner
+                            anchors {
+                                left: parent.left
+                                right: parent.right
+                                verticalCenter: parent.verticalCenter
+                                margins: 10
+                            }
+                            spacing: 4
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
+
+                                Rectangle {
+                                    Layout.preferredWidth: 12
+                                    Layout.preferredHeight: 12
+                                    radius: 6
+                                    color: lafCard.modelData.isDark ? "#1E293B" : "#E2E8F0"
+                                    border.width: 1
+                                    border.color: lafCard.modelData.id.indexOf("breezeng") !== -1 ? rootWindow.skyBlue : rootWindow.emerald
+                                }
+
+                                Controls.Label {
+                                    Layout.fillWidth: true
+                                    text: rootWindow.isArabic ? lafCard.modelData.nameAr : lafCard.modelData.nameEn
+                                    font.pixelSize: 13
+                                    font.bold: lafCard.selected
+                                    color: rootWindow.textPrimary
+                                    elide: Text.ElideRight
+                                    horizontalAlignment: rootWindow.isArabic ? Text.AlignRight : Text.AlignLeft
+                                }
+
+                                Kirigami.Icon {
+                                    visible: lafCard.selected
+                                    Layout.preferredWidth: 16
+                                    Layout.preferredHeight: 16
+                                    source: "checkmark"
+                                    isMask: true
+                                    color: rootWindow.emerald
+                                }
+                            }
+
+                            Controls.Label {
+                                Layout.fillWidth: true
+                                text: rootWindow.isArabic ? lafCard.modelData.descAr : lafCard.modelData.descEn
+                                font.pixelSize: 11
+                                color: rootWindow.textSecondary
+                                elide: Text.ElideRight
+                                horizontalAlignment: rootWindow.isArabic ? Text.AlignRight : Text.AlignLeft
+                            }
+                        }
                     }
                 }
             }

@@ -46,8 +46,10 @@ class WelcomeBackend : public QObject {
     Q_PROPERTY(QVariantMap prayerPreviewTimes READ prayerPreviewTimes NOTIFY prayerConfigChanged)
     Q_PROPERTY(bool isDetectingLocation READ isDetectingLocation NOTIFY isDetectingLocationChanged)
 
+    Q_PROPERTY(QVariantList lookAndFeels READ lookAndFeels CONSTANT)
     Q_PROPERTY(QVariantList colorSchemes READ colorSchemes CONSTANT)
     Q_PROPERTY(QVariantList wallpapers READ wallpapers CONSTANT)
+    Q_PROPERTY(QString selectedLookAndFeel READ selectedLookAndFeel NOTIFY appearanceChanged)
     Q_PROPERTY(QString selectedColorScheme READ selectedColorScheme NOTIFY appearanceChanged)
     Q_PROPERTY(QString selectedWallpaper READ selectedWallpaper NOTIFY appearanceChanged)
     Q_PROPERTY(int selectedFontSize READ selectedFontSize NOTIFY appearanceChanged)
@@ -97,8 +99,10 @@ public:
     QVariantMap prayerPreviewTimes() const { return m_prayerPreview; }
     bool isDetectingLocation() const { return m_isDetectingLocation; }
 
+    QVariantList lookAndFeels() const;
     QVariantList colorSchemes() const;
     QVariantList wallpapers() const;
+    QString selectedLookAndFeel() const { return m_selectedLookAndFeel; }
     QString selectedColorScheme() const { return m_selectedColorScheme; }
     QString selectedWallpaper() const { return m_selectedWallpaper; }
     int selectedFontSize() const { return m_selectedFontSize; }
@@ -130,6 +134,7 @@ public:
     Q_INVOKABLE void detectLocationByIp();
     Q_INVOKABLE void applyPrayerSettings();
 
+    Q_INVOKABLE void selectLookAndFeel(const QString &lookAndFeelId);
     Q_INVOKABLE void selectColorScheme(const QString &schemeId);
     Q_INVOKABLE void selectWallpaper(const QString &wallpaperPath);
     Q_INVOKABLE void selectFontSize(int pointSize);
@@ -191,8 +196,10 @@ private:
     bool m_isDetectingLocation = false;
     QPointer<QNetworkAccessManager> m_netManager;
 
+    QList<LookAndFeelInfo> m_lookAndFeels;
     QList<ColorSchemeInfo> m_colorSchemes;
     QList<WallpaperInfo> m_wallpapers;
+    QString m_selectedLookAndFeel;
     QString m_selectedColorScheme;
     QString m_selectedWallpaper;
     int m_selectedFontSize = 10;

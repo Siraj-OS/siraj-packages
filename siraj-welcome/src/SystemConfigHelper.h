@@ -37,6 +37,17 @@ struct PrayerWidgetConfig {
     int languageIndex = 1; // 0=en, 1=ar, 2=tr in siraj-prayertimeswidget
 };
 
+struct LookAndFeelInfo {
+    QString id;
+    QString nameAr;
+    QString nameEn;
+    QString descAr;
+    QString descEn;
+    QString colorSchemeId;
+    QString iconTheme;
+    bool isDark = true;
+};
+
 struct ColorSchemeInfo {
     QString id;
     QString nameAr;
@@ -108,6 +119,7 @@ public:
                                         const PrayerWidgetConfig &cfg);
     static QString buildPlasmaShellPrayerScript(const PrayerWidgetConfig &cfg, bool addIfMissing);
 
+    static QList<LookAndFeelInfo> scanLookAndFeels(const QStringList &searchDirs);
     static QList<ColorSchemeInfo> scanColorSchemes(const QStringList &searchDirs);
     static QList<WallpaperInfo> scanWallpapers(const QStringList &searchDirs);
     static AppearanceState readAppearanceState(const QString &kdeGlobalsPath);

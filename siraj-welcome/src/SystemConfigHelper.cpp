@@ -474,6 +474,99 @@ QString SystemConfigHelper::buildPlasmaShellPrayerScript(const PrayerWidgetConfi
         "String(updated);\n").arg(jsonStr);
 }
 
+QList<LookAndFeelInfo> SystemConfigHelper::scanLookAndFeels(const QStringList &searchDirs) {
+    struct LafMeta {
+        const char *id;
+        const char *nameAr;
+        const char *nameEn;
+        const char *descAr;
+        const char *descEn;
+        const char *colorSchemeId;
+        const char *iconTheme;
+        bool isDark;
+    };
+    static const LafMeta curated[] = {
+        {
+            "Zumurrud",
+            "زمرد سراج (الافتراضي)", "Siraj Zumurrud (Default)",
+            "Darkly + أيقونات Papirus-Dark", "Darkly + Papirus-Dark icons",
+            "SirajZumurrud", "Papirus-Dark", true
+        },
+        {
+            "org.morzilla.breezeng.soft",
+            "Breeze NG Soft (داكن)", "Breeze NG Soft (Dark)",
+            "ناعم وهادئ + NeoLine-White", "Soft look + NeoLine-White icons",
+            "BreezeNG", "NeoLine-White", true
+        },
+        {
+            "org.morzilla.breezeng.soft.light",
+            "Breeze NG Soft (فاتح)", "Breeze NG Soft (Light)",
+            "ناعم فاتح + أيقونات NeoLine", "Light soft look + NeoLine icons",
+            "BreezeNGLight", "NeoLine", false
+        },
+        {
+            "org.morzilla.breezeng.glass",
+            "Breeze NG Glass (داكن)", "Breeze NG Glass (Dark)",
+            "زجاجي داكن + NeoLine-White", "Dark glass look + NeoLine-White icons",
+            "BreezeNG", "NeoLine-White", true
+        },
+        {
+            "org.morzilla.breezeng.glass.light",
+            "Breeze NG Glass (فاتح)", "Breeze NG Glass (Light)",
+            "زجاجي فاتح + أيقونات NeoLine", "Light glass look + NeoLine icons",
+            "BreezeNGLight", "NeoLine", false
+        },
+        {
+            "org.morzilla.breezeng.aurora",
+            "Breeze NG Aurora (داكن)", "Breeze NG Aurora (Dark)",
+            "إضاءة Aurora + NeoLine-White", "Aurora glass + NeoLine-White icons",
+            "BreezeNG", "NeoLine-White", true
+        },
+        {
+            "org.morzilla.breezeng.aurora.light",
+            "Breeze NG Aurora (فاتح)", "Breeze NG Aurora (Light)",
+            "إضاءة فاتحة + أيقونات NeoLine", "Light Aurora + NeoLine icons",
+            "BreezeNGLight", "NeoLine", false
+        },
+        {
+            "org.morzilla.breezeng.aurora.code",
+            "Breeze NG Aurora Code", "Breeze NG Aurora Code",
+            "رمادي محايد للمبرمجين + NeoLine-White", "Neutral dark code look + NeoLine-White",
+            "BreezeNGCode", "NeoLine-White", true
+        },
+        {
+            "org.morzilla.breezeng.grey",
+            "Breeze NG Grey", "Breeze NG Grey",
+            "رمادي هادئ + أيقونات NeoLine", "Soft opaque grey + NeoLine icons",
+            "BreezeNGGrey", "NeoLine", false
+        },
+    };
+
+    QList<LookAndFeelInfo> result;
+    QStringList seenIds;
+    for (const auto &meta : curated) {
+        const QString id = QString::fromUtf8(meta.id);
+        for (const QString &dir : searchDirs) {
+            const QString metaPath = QDir(dir).filePath(id + QStringLiteral("/metadata.json"));
+            if (QFileInfo::exists(metaPath) && !seenIds.contains(id)) {
+                seenIds.append(id);
+                result.append(LookAndFeelInfo{
+                    id,
+                    QString::fromUtf8(meta.nameAr),
+                    QString::fromUtf8(meta.nameEn),
+                    QString::fromUtf8(meta.descAr),
+                    QString::fromUtf8(meta.descEn),
+                    QString::fromUtf8(meta.colorSchemeId),
+                    QString::fromUtf8(meta.iconTheme),
+                    meta.isDark,
+                });
+                break;
+            }
+        }
+    }
+    return result;
+}
+
 QList<ColorSchemeInfo> SystemConfigHelper::scanColorSchemes(const QStringList &searchDirs) {
     struct CuratedMeta {
         const char *id;
@@ -482,6 +575,11 @@ QList<ColorSchemeInfo> SystemConfigHelper::scanColorSchemes(const QStringList &s
     };
     static const CuratedMeta curated[] = {
         {"SirajZumurrud", "زمرد سراج (داكن)", "Siraj Zumurrud (Dark)"},
+        {"BreezeNG", "Breeze NG (داكن)", "Breeze NG (Dark)"},
+        {"BreezeNGLight", "Breeze NG (فاتح)", "Breeze NG (Light)"},
+        {"BreezeNGBlack", "Breeze NG (أسود)", "Breeze NG (Black)"},
+        {"BreezeNGCode", "Breeze NG (كود)", "Breeze NG (Code)"},
+        {"BreezeNGGrey", "Breeze NG (رمادي)", "Breeze NG (Grey)"},
         {"BreezeDark", "نسيم داكن (Breeze Dark)", "Breeze Dark"},
         {"BreezeLight", "نسيم فاتح (Breeze Light)", "Breeze Light"},
         {"BreezeClassic", "نسيم كلاسيكي (Breeze Classic)", "Breeze Classic"},
@@ -874,8 +972,8 @@ QList<CuratedAppInfo> SystemConfigHelper::scanCuratedApps(const QStringList &des
         {
             "desktop-ng", "productivity",
             "حزمة Desktop NG", "Desktop NG Suite",
-            "تثبّت dolphin-ng وbreeze-ng وkwin-ng وdialog-ng وng-recent وأيقونات neoline-icons من مستودع morzilla/desktop-ng. (breeze-ng مثبّتة افتراضيًا في النظام.)",
-            "Installs dolphin-ng, breeze-ng, kwin-ng, dialog-ng, ng-recent, and neoline-icons from morzilla/desktop-ng. (breeze-ng is pre-installed.)",
+            "تضم dolphin-ng وbreeze-ng وkwin-ng وdialog-ng وng-recent وأيقونات neoline-icons من مستودع morzilla/desktop-ng. اختر مظهر Breeze NG من خطوة «المظهر».",
+            "Includes dolphin-ng, breeze-ng, kwin-ng, dialog-ng, ng-recent, and neoline-icons from morzilla/desktop-ng. Choose Breeze NG looks in the Appearance step.",
             "preferences-desktop-theme-global", "preferences-desktop-theme-global",
             {QStringLiteral("dolphin-ng.desktop"), QStringLiteral("desktop-ng-setup.desktop")},
             "dolphin-ng", "", "morzilla/desktop-ng", defaultRpmPackagesToCheck()

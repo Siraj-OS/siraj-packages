@@ -164,7 +164,7 @@ Controls.ScrollView {
                             }
 
                             Rectangle {
-                                visible: appCard.hasCommand
+                                visible: appCard.hasCommand && !appCard.modelData.installed
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: cmdText.implicitHeight + 14
                                 radius: 8
@@ -198,10 +198,17 @@ Controls.ScrollView {
                                 Item { Layout.fillWidth: true }
 
                                 Controls.Button {
-                                    visible: appCard.hasCommand
+                                    visible: appCard.hasCommand && !appCard.modelData.installed
                                     text: rootWindow.tr("نسخ الأمر", "Copy Command")
                                     icon.name: "edit-copy"
                                     onClicked: welcomeBackend.copyAppCommand(appCard.modelData.id)
+                                }
+
+                                Controls.Button {
+                                    visible: appCard.modelData.isCoprSuite && appCard.modelData.installed
+                                    text: rootWindow.tr("اختيار المظهر", "Choose Theme")
+                                    icon.name: "preferences-desktop-theme-global"
+                                    onClicked: welcomeBackend.setCurrentStep(2)
                                 }
 
                                 Controls.Button {
