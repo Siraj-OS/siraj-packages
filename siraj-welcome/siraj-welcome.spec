@@ -3,7 +3,7 @@
 
 Name:           siraj-welcome
 Version:        1.0.0
-Release:        4%{?dist}
+Release:        5%{?dist}
 Summary:        Siraj OS native Qt6/Kirigami post-install and Live ISO Welcome Center
 License:        GPL-3.0-or-later
 URL:            https://github.com/Siraj-OS/siraj-packages
@@ -65,6 +65,9 @@ curated Siraj application discovery, and Calamares launch in Live ISO mode.
 %{_datadir}/metainfo/org.sirajos.welcome.metainfo.xml
 
 %changelog
+* Mon Dec 21 2026 Ayman <doctorit9> - 1.0.0-5
+- Simplify Apps page cards to show install button only without command preview
+
 * Mon Dec 21 2026 Ayman <doctorit9> - 1.0.0-4
 - Install optional Siraj web apps via command as desktop apps instead of Discover
 

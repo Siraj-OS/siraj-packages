@@ -71,7 +71,6 @@ Controls.ScrollView {
 
         // Apps Grid
         GridLayout {
-            id: appsGrid
             Layout.fillWidth: true
             columns: width > 600 ? 2 : 1
             columnSpacing: 12
@@ -83,10 +82,8 @@ Controls.ScrollView {
                 delegate: Rectangle {
                     id: appCard
                     required property var modelData
-                    readonly property bool hasCommand: appCard.modelData.installCommand.length > 0
                     readonly property bool isInstalling: welcomeBackend.installingAppId === appCard.modelData.id
                     Layout.fillWidth: true
-                    Layout.columnSpan: (hasCommand && !appCard.modelData.installed) ? appsGrid.columns : 1
                     Layout.preferredHeight: Math.max(114, appRowInner.implicitHeight + 24)
                     radius: 12
                     color: appHover.hovered ? rootWindow.cardAltBg : rootWindow.cardBg
@@ -158,51 +155,15 @@ Controls.ScrollView {
                                 font.pixelSize: 12
                                 color: rootWindow.textSecondary
                                 wrapMode: Text.WordWrap
-                                maximumLineCount: appCard.hasCommand ? 3 : 2
+                                maximumLineCount: 2
                                 elide: Text.ElideRight
                                 horizontalAlignment: rootWindow.isArabic ? Text.AlignRight : Text.AlignLeft
-                            }
-
-                            Rectangle {
-                                visible: appCard.hasCommand && !appCard.modelData.installed
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: cmdText.implicitHeight + 14
-                                radius: 8
-                                color: rootWindow.canvasBg
-                                border.width: 1
-                                border.color: rootWindow.cardBorder
-                                LayoutMirroring.enabled: false
-                                LayoutMirroring.childrenInherit: true
-
-                                Controls.Label {
-                                    id: cmdText
-                                    anchors {
-                                        left: parent.left
-                                        right: parent.right
-                                        verticalCenter: parent.verticalCenter
-                                        margins: 10
-                                    }
-                                    text: appCard.modelData.installCommand
-                                    textFormat: Text.PlainText
-                                    font.family: "JetBrainsMono Nerd Font"
-                                    font.pixelSize: 11
-                                    color: rootWindow.textPrimary
-                                    wrapMode: Text.WrapAnywhere
-                                    horizontalAlignment: Text.AlignLeft
-                                }
                             }
 
                             RowLayout {
                                 Layout.fillWidth: true
                                 spacing: 8
                                 Item { Layout.fillWidth: true }
-
-                                Controls.Button {
-                                    visible: appCard.hasCommand && !appCard.modelData.installed
-                                    text: rootWindow.tr("نسخ الأمر", "Copy Command")
-                                    icon.name: "edit-copy"
-                                    onClicked: welcomeBackend.copyAppCommand(appCard.modelData.id)
-                                }
 
                                 Controls.Button {
                                     visible: appCard.modelData.isCoprSuite && appCard.modelData.installed
